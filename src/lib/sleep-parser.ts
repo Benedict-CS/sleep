@@ -124,7 +124,11 @@ export function formatSleepLine(log: SleepLog): string {
     typeof log.duration_min === "number"
       ? log.duration_min
       : calcDurationMinutes(log.sleep_at, log.wake_at);
-  const noteSuffix = log.note ? ` ${log.note}` : "";
+  const noteText =
+    log.status === "estimated"
+      ? log.note || "平均補記"
+      : log.note || "";
+  const noteSuffix = noteText ? ` ${noteText}` : "";
   return `${mmdd} ${formatTimeAMPM(log.sleep_at)} ${formatTimeAMPM(log.wake_at)} ${formatDurationLabel(dur)}${noteSuffix}`;
 }
 
@@ -289,6 +293,7 @@ export function parseSleepText(
 
         const durationMismatch =
           reportedDur !== null && reportedDur !== calcDur;
+        const isEstimated = Boolean(note && /平均補記/.test(note));
 
         const log: SleepLog = {
           id,
@@ -299,7 +304,7 @@ export function parseSleepText(
           wake_at: wakeAt,
           duration_min: calcDur,
           reported_duration_min: reportedDur,
-          status: "normal",
+          status: isEstimated ? "estimated" : "normal",
           is_nap: false,
           note,
           raw_text: clean,

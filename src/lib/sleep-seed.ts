@@ -1,4 +1,5 @@
 import { parseSleepText } from "./sleep-parser";
+import { buildEstimatedLogForDate } from "./sleep-stats";
 import { SLEEP_2026_RAW } from "./sleep-2026-seed";
 import type { SleepLog } from "./types";
 
@@ -775,6 +776,24 @@ export const SLEEP_ALL_SEED_RAW = [
   SLEEP_2026_RAW,
 ].join("\n\n");
 
+export const MISSING_SEED_DATES = [
+  "2025-08-29",
+  "2025-08-30",
+  "2026-02-02",
+  "2026-06-04",
+  "2026-06-14",
+  "2026-09-09",
+] as const;
+
 export function getSeedSleepLogs(): SleepLog[] {
-  return parseSleepText(SLEEP_ALL_SEED_RAW, 2024).logs;
+  const baseLogs = parseSleepText(SLEEP_ALL_SEED_RAW, 2024).logs;
+  const existingDates = new Set(baseLogs.map((l) => l.wake_date));
+
+  for (const missingDate of MISSING_SEED_DATES) {
+    if (existingDates.has(missingDate)) continue;
+    const est = buildEstimatedLogForDate(missingDate, baseLogs);
+    if (est) baseLogs.push(est);
+  }
+
+  return baseLogs;
 }

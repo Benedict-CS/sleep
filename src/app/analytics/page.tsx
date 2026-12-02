@@ -84,10 +84,17 @@ export default function AnalyticsPage() {
       {/* 總覽指標卡 */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-3.5">
-          <div className="text-[11px] text-slate-400">有效夜眠天數</div>
+          <div className="text-[11px] text-slate-400">紀錄總天數</div>
           <div className="text-lg font-bold font-mono text-slate-100 mt-0.5">
-            {stats.count} 天
+            {stats.totalDays} 天
           </div>
+          {(stats.specialCount > 0 || stats.estimatedCount > 0) && (
+            <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
+              實測 {stats.count}
+              {stats.specialCount > 0 ? ` · 特殊 ${stats.specialCount}` : ""}
+              {stats.estimatedCount > 0 ? ` · 補記 ${stats.estimatedCount}` : ""}
+            </div>
+          )}
         </div>
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-3.5">
           <div className="text-[11px] text-slate-400">平均睡眠時長</div>
@@ -156,7 +163,8 @@ export default function AnalyticsPage() {
               <thead>
                 <tr className="text-slate-400 border-b border-[#232e48]">
                   <th className="py-2 pr-2">年份</th>
-                  <th className="py-2 px-2">天數</th>
+                  <th className="py-2 px-2">總天數</th>
+                  <th className="py-2 px-2">實測</th>
                   <th className="py-2 px-2">平均入睡</th>
                   <th className="py-2 px-2">平均起床</th>
                   <th className="py-2 px-2">平均時長</th>
@@ -172,7 +180,10 @@ export default function AnalyticsPage() {
                     <td className="py-2 pr-2 font-bold text-indigo-300">
                       {row.key}
                     </td>
-                    <td className="py-2 px-2 text-slate-300">{row.stats.count}</td>
+                    <td className="py-2 px-2 text-slate-100 font-bold">
+                      {row.stats.totalDays}
+                    </td>
+                    <td className="py-2 px-2 text-slate-400">{row.stats.count}</td>
                     <td className="py-2 px-2 text-slate-300">
                       {offsetMinutesToTime(row.stats.avgSleepOffsetMin)}
                     </td>

@@ -1,8 +1,8 @@
 import { getSeedSleepLogs } from "./sleep-seed";
 import type { SleepLog } from "./types";
 
-const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v2";
-const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v1";
+const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v3";
+const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v2";
 
 export interface AuthState {
   authenticated: boolean;

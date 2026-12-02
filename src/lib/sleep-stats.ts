@@ -1,4 +1,4 @@
-import { timeToMinutes } from "./sleep-parser";
+import { calcDurationMinutes, timeToMinutes } from "./sleep-parser";
 import type { SleepLog, SleepStatsSummary } from "./types";
 
 /**
@@ -26,12 +26,18 @@ export function minutesToTime(mins: number): string {
 }
 
 /**
+ * Round minutes to nearest 5 minutes.
+ */
+export function roundMinutesToFive(mins: number): number {
+  return Math.round(mins / 5) * 5;
+}
+
+/**
  * Round a Date's HH:MM to nearest 5 minutes (matching user's 5-min recording habit).
  */
 export function roundToFiveMinutes(date: Date): string {
   const total = date.getHours() * 60 + date.getMinutes();
-  const rounded = Math.round(total / 5) * 5;
-  return offsetMinutesToTime(rounded);
+  return offsetMinutesToTime(roundMinutesToFive(total));
 }
 
 export function getLocalDateString(date = new Date()): string {
@@ -41,23 +47,108 @@ export function getLocalDateString(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * Build an estimated SleepLog for a missing wakeDate using surrounding +/- 7 days
+ * measured averages (falling back to same month / same year / overall if needed).
+ */
+export function buildEstimatedLogForDate(
+  targetDate: string,
+  allLogs: SleepLog[]
+): SleepLog | null {
+  const normals = allLogs.filter(
+    (l) =>
+      !l.deleted_at &&
+      !l.is_nap &&
+      l.status === "normal" &&
+      !!l.sleep_at &&
+      !!l.wake_at
+  );
+  if (normals.length === 0) return null;
+
+  const targetMs = new Date(`${targetDate}T00:00:00Z`).getTime();
+  let sample = normals.filter((l) => {
+    const dMs = new Date(`${l.wake_date}T00:00:00Z`).getTime();
+    const diffDays = Math.abs(dMs - targetMs) / 86_400_000;
+    return diffDays > 0 && diffDays <= 7;
+  });
+  let scopeLabel = "±7日";
+
+  if (sample.length < 3) {
+    const monthKey = targetDate.slice(0, 7);
+    const sameMonth = normals.filter((l) => l.month_key === monthKey);
+    if (sameMonth.length > 0) {
+      sample = sameMonth;
+      scopeLabel = "當月";
+    } else {
+      const year = parseInt(targetDate.slice(0, 4), 10);
+      const sameYear = normals.filter((l) => l.year === year);
+      if (sameYear.length > 0) {
+        sample = sameYear;
+        scopeLabel = "當年";
+      } else {
+        sample = normals;
+        scopeLabel = "歷史";
+      }
+    }
+  }
+
+  const avgSleepOff = roundMinutesToFive(
+    sample.reduce((sum, l) => sum + bedtimeToOffsetMinutes(l.sleep_at!), 0) /
+      sample.length
+  );
+  const avgWake = roundMinutesToFive(
+    sample.reduce((sum, l) => sum + timeToMinutes(l.wake_at!), 0) /
+      sample.length
+  );
+
+  const sleepAt = offsetMinutesToTime(avgSleepOff);
+  const wakeAt = offsetMinutesToTime(avgWake);
+  const durationMin = calcDurationMinutes(sleepAt, wakeAt);
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: `sleep_${targetDate}`,
+    wake_date: targetDate,
+    month_key: targetDate.slice(0, 7),
+    year: parseInt(targetDate.slice(0, 4), 10),
+    sleep_at: sleepAt,
+    wake_at: wakeAt,
+    duration_min: durationMin,
+    status: "estimated",
+    is_nap: false,
+    note: `平均補記 (${scopeLabel})`,
+    created_at: nowIso,
+    updated_at: nowIso,
+    deleted_at: null,
+  };
+}
+
 export function computeSleepStats(
   logs: SleepLog[],
   goalMinutes = 420
 ): SleepStatsSummary {
-  const valid = logs.filter(
+  const nonNap = logs.filter(
+    (l) => !l.deleted_at && !l.is_nap && l.status !== "in_progress"
+  );
+
+  const valid = nonNap.filter(
     (l) =>
-      !l.deleted_at &&
-      !l.is_nap &&
       l.status === "normal" &&
       typeof l.duration_min === "number" &&
       !!l.sleep_at &&
       !!l.wake_at
   );
 
+  const specialCount = nonNap.filter((l) => l.status === "special").length;
+  const estimatedCount = nonNap.filter((l) => l.status === "estimated").length;
+  const totalDays = new Set(nonNap.map((l) => l.wake_date)).size;
+
   if (valid.length === 0) {
     return {
       count: 0,
+      totalDays,
+      specialCount,
+      estimatedCount,
       avgDurationMin: 0,
       avgSleepOffsetMin: 0,
       avgWakeMin: 0,
@@ -87,6 +178,9 @@ export function computeSleepStats(
 
   return {
     count: valid.length,
+    totalDays,
+    specialCount,
+    estimatedCount,
     avgDurationMin: Math.round(totalDur / valid.length),
     avgSleepOffsetMin: Math.round(totalSleepOffset / valid.length),
     avgWakeMin: Math.round(totalWakeMin / valid.length),
@@ -119,7 +213,7 @@ export function groupStatsByMonth(logs: SleepLog[], year?: number): PeriodStatsR
       label: `${parseInt(key.slice(5, 7), 10)}月`,
       stats: computeSleepStats(map.get(key) || []),
     }))
-    .filter((r) => r.stats.count > 0);
+    .filter((r) => r.stats.totalDays > 0);
 }
 
 export function groupStatsByYear(logs: SleepLog[]): PeriodStatsRow[] {
@@ -137,5 +231,5 @@ export function groupStatsByYear(logs: SleepLog[]): PeriodStatsRow[] {
       label: `${y} 年`,
       stats: computeSleepStats(map.get(y) || []),
     }))
-    .filter((r) => r.stats.count > 0);
+    .filter((r) => r.stats.totalDays > 0);
 }

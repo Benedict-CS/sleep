@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { loadSleepLogs } from "@/lib/sleep-client";
+import { loadSleepLogs, saveSleepLog } from "@/lib/sleep-client";
 import { formatDurationLabel, formatTimeAMPM } from "@/lib/sleep-parser";
-import { getLocalDateString } from "@/lib/sleep-stats";
+import { buildEstimatedLogForDate, getLocalDateString } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
 
 function shiftMonth(monthKey: string, delta: number): string {
@@ -15,6 +15,8 @@ function shiftMonth(monthKey: string, delta: number): string {
 
 export default function CalendarPage() {
   const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [filling, setFilling] = useState(false);
   const [monthKey, setMonthKey] = useState(() => getLocalDateString().slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateString());
 
@@ -22,8 +24,21 @@ export default function CalendarPage() {
     try {
       const res = await loadSleepLogs();
       setLogs(res.logs);
+      setPreviewMode(res.previewMode);
     } catch {}
   }, []);
+
+  async function handleFillSelectedDate() {
+    const est = buildEstimatedLogForDate(selectedDate, logs);
+    if (!est) return;
+    setFilling(true);
+    try {
+      await saveSleepLog(est, previewMode);
+      await refresh();
+    } finally {
+      setFilling(false);
+    }
+  }
 
   useEffect(() => {
     refresh();
@@ -95,6 +110,9 @@ export default function CalendarPage() {
             if (mainLog) {
               if (mainLog.status === "special") {
                 tone = "bg-purple-500/20 border-purple-400/40 text-purple-200";
+              } else if (mainLog.status === "estimated") {
+                tone =
+                  "bg-slate-600/20 border-dashed border-slate-400/50 text-slate-300";
               } else if (dur >= 420) {
                 tone = "bg-teal-500/20 border-teal-400/40 text-teal-200";
               } else if (dur >= 360) {
@@ -140,6 +158,9 @@ export default function CalendarPage() {
           <span className="flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded bg-purple-400/70" /> 特殊日
           </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded bg-slate-500/70 border border-dashed border-slate-300" /> 補記
+          </span>
         </div>
       </div>
 
@@ -149,20 +170,40 @@ export default function CalendarPage() {
           {selectedDate} 紀錄明細
         </div>
         {selectedLogs.length === 0 ? (
-          <div className="text-xs text-slate-500">這天沒有記錄</div>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span>這天沒有記錄</span>
+            {logs.length > 0 && (
+              <button
+                onClick={handleFillSelectedDate}
+                disabled={filling}
+                className="px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 font-semibold hover:bg-indigo-500/25 cursor-pointer"
+              >
+                {filling ? "補記中…" : "以 ±7 天平均補記這天"}
+              </button>
+            )}
+          </div>
         ) : (
           selectedLogs.map((l) => (
             <div
               key={l.id}
-              className="bg-[#0b101d] border border-[#232e48] rounded-xl px-3 py-2 text-xs space-y-1"
+              className={`bg-[#0b101d] border rounded-xl px-3 py-2 text-xs space-y-1 ${
+                l.status === "estimated"
+                  ? "border-dashed border-slate-500/60"
+                  : "border-[#232e48]"
+              }`}
             >
               {l.status === "special" ? (
                 <div className="text-purple-200">{l.note || "特殊紀錄"}</div>
               ) : (
                 <div className="flex items-center justify-between font-mono">
-                  <span className="text-slate-200">
+                  <span className="text-slate-200 flex items-center gap-1.5">
                     {l.sleep_at ? formatTimeAMPM(l.sleep_at) : "--"} →{" "}
                     {l.wake_at ? formatTimeAMPM(l.wake_at) : "--"}
+                    {l.status === "estimated" && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200 font-sans">
+                        平均補記
+                      </span>
+                    )}
                   </span>
                   <span className="text-teal-300 font-bold">
                     {formatDurationLabel(l.duration_min ?? 0)}

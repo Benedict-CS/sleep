@@ -18,7 +18,7 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
       (l) =>
         !l.deleted_at &&
         !l.is_nap &&
-        l.status === "normal" &&
+        (l.status === "normal" || l.status === "estimated") &&
         l.sleep_at &&
         l.wake_at &&
         typeof l.duration_min === "number"
@@ -81,7 +81,14 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between text-xs text-slate-300 bg-[#0b101d] border border-[#232e48] rounded-xl px-3 py-2">
-        <span className="font-mono text-indigo-300">{selected.wake_date}</span>
+        <span className="font-mono text-indigo-300 flex items-center gap-1.5">
+          {selected.wake_date}
+          {selected.status === "estimated" && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
+              平均補記
+            </span>
+          )}
+        </span>
         <span>
           {selected.sleep_at} → {selected.wake_at}
         </span>
@@ -129,8 +136,14 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
           const y2 = yForOffset(Math.max(sOff + 15, wOff));
           const x = padLeft + idx * stepW + (stepW - barW) / 2;
           const dur = l.duration_min ?? 0;
-          const fill =
-            dur >= 420 ? "#2dd4bf" : dur >= 360 ? "#818cf8" : "#fbbf24";
+          const isEstimated = l.status === "estimated";
+          const fill = isEstimated
+            ? "#64748b"
+            : dur >= 420
+            ? "#2dd4bf"
+            : dur >= 360
+            ? "#818cf8"
+            : "#fbbf24";
           const isSelected = l.id === selected.id;
 
           return (
@@ -146,9 +159,10 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
                 height={Math.max(4, y2 - y1)}
                 rx={Math.min(4, barW / 2)}
                 fill={fill}
-                opacity={isSelected ? 1 : 0.78}
-                stroke={isSelected ? "#f8fafc" : "none"}
-                strokeWidth={isSelected ? 1.5 : 0}
+                opacity={isSelected ? 1 : isEstimated ? 0.55 : 0.78}
+                stroke={isSelected ? "#f8fafc" : isEstimated ? "#94a3b8" : "none"}
+                strokeWidth={isSelected ? 1.5 : isEstimated ? 1 : 0}
+                strokeDasharray={isEstimated && !isSelected ? "2 2" : undefined}
               />
               {(idx === 0 ||
                 idx === valid.length - 1 ||
@@ -178,6 +192,9 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-sm bg-[#fbbf24]" /> &lt; 6h
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-slate-500 border border-dashed border-slate-300" /> 補記
         </span>
       </div>
     </div>

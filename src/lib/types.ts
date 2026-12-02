@@ -1,4 +1,4 @@
-export type SleepStatus = "normal" | "special" | "in_progress";
+export type SleepStatus = "normal" | "special" | "estimated" | "in_progress";
 
 export interface SleepLog {
   id: string;
@@ -43,7 +43,10 @@ export interface SleepParseResult {
 }
 
 export interface SleepStatsSummary {
-  count: number;
+  count: number; // 實測夜眠筆數
+  totalDays: number; // 含實測 + 特殊日 + 平均補記之總天數
+  specialCount: number;
+  estimatedCount: number;
   avgDurationMin: number;
   avgSleepOffsetMin: number; // minutes from 00:00 (negative = before midnight, e.g., -30 = 23:30)
   avgWakeMin: number; // minutes from 00:00

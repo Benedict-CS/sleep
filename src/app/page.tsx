@@ -26,6 +26,7 @@ import {
   parseSleepText,
 } from "@/lib/sleep-parser";
 import {
+  buildEstimatedLogForDate,
   computeSleepStats,
   getLocalDateString,
   offsetMinutesToTime,
@@ -120,11 +121,26 @@ export default function HomePage() {
     setFormDate(log.wake_date);
     setFormSleepAt(log.sleep_at || "01:30");
     setFormWakeAt(log.wake_at || "08:30");
-    setFormStatus(log.status === "special" ? "special" : "normal");
+    setFormStatus(
+      log.status === "special"
+        ? "special"
+        : log.status === "estimated"
+        ? "estimated"
+        : "normal"
+    );
     setFormIsNap(Boolean(log.is_nap));
     setFormNote(log.note || "");
     setQuickLine("");
     setShowForm(true);
+  }
+
+  function fillWithNearbyAvg() {
+    const est = buildEstimatedLogForDate(formDate, logs);
+    if (!est) return;
+    setFormStatus("estimated");
+    if (est.sleep_at) setFormSleepAt(est.sleep_at);
+    if (est.wake_at) setFormWakeAt(est.wake_at);
+    setFormNote(est.note || "平均補記 (±7日)");
   }
 
   function applyQuickLine(val: string) {
@@ -222,7 +238,11 @@ export default function HomePage() {
         sleep_at: isSpecial ? null : formSleepAt,
         wake_at: isSpecial ? null : formWakeAt,
         duration_min: dur,
-        status: isSpecial ? "special" : "normal",
+        status: isSpecial
+          ? "special"
+          : formStatus === "estimated"
+          ? "estimated"
+          : "normal",
         is_nap: formIsNap,
         note: formNote.trim() || null,
         created_at: nowIso,
@@ -259,7 +279,9 @@ export default function HomePage() {
   }
 
   const previewDur =
-    formStatus === "normal" ? calcDurationMinutes(formSleepAt, formWakeAt) : 0;
+    formStatus === "normal" || formStatus === "estimated"
+      ? calcDurationMinutes(formSleepAt, formWakeAt)
+      : 0;
 
   return (
     <div className="space-y-4">
@@ -337,7 +359,20 @@ export default function HomePage() {
               {monthKey}
             </div>
             <div className="text-[11px] text-slate-400">
-              {monthStats.count} 筆夜眠紀錄
+              {monthStats.totalDays} 天紀錄
+              {(monthStats.specialCount > 0 || monthStats.estimatedCount > 0) && (
+                <span>
+                  {" "}
+                  (實測 {monthStats.count}
+                  {monthStats.specialCount > 0
+                    ? ` · 特殊 ${monthStats.specialCount}`
+                    : ""}
+                  {monthStats.estimatedCount > 0
+                    ? ` · 補記 ${monthStats.estimatedCount}`
+                    : ""}
+                  )
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -423,9 +458,12 @@ export default function HomePage() {
           <div className="space-y-1.5">
             {monthLogs.map((log) => {
               const dur = log.duration_min ?? 0;
+              const isEst = log.status === "estimated";
               const badgeColor =
                 log.status === "special"
                   ? "text-purple-300 bg-purple-500/15 border-purple-400/30"
+                  : isEst
+                  ? "text-slate-300 bg-slate-600/20 border-slate-400/30"
                   : dur >= 420
                   ? "text-teal-300 bg-teal-500/12 border-teal-400/25"
                   : dur >= 360
@@ -435,7 +473,11 @@ export default function HomePage() {
               return (
                 <div
                   key={log.id}
-                  className="bg-[#101626] border border-[#232e48] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2"
+                  className={`bg-[#101626] border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+                    isEst
+                      ? "border-dashed border-slate-500/50"
+                      : "border-[#232e48]"
+                  }`}
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -460,6 +502,11 @@ export default function HomePage() {
                             {Math.floor(dur / 60)}h
                             {String(dur % 60).padStart(2, "0")}m
                           </span>
+                          {isEst && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
+                              平均補記
+                            </span>
+                          )}
                           {log.is_nap && (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/60 text-slate-300">
                               午睡
@@ -553,14 +600,24 @@ export default function HomePage() {
                   onChange={(e) => setFormStatus(e.target.value as SleepStatus)}
                   className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100"
                 >
-                  <option value="normal">正常睡眠</option>
+                  <option value="normal">正常睡眠 (實測)</option>
+                  <option value="estimated">平均補記 (漏記補齊)</option>
                   <option value="special">特殊日 (例：飛機上)</option>
                 </select>
               </div>
             </div>
 
-            {formStatus === "normal" && (
+            {formStatus !== "special" && (
               <>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={fillWithNearbyAvg}
+                    className="text-[11px] px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                  >
+                    帶入該日前後 ±7 天平均
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-slate-400 mb-1">
