@@ -1,8 +1,7 @@
-import { parseSleepText } from "./sleep-parser";
-import { SLEEP_2026_RAW } from "./sleep-2026-seed";
+import { getSeedSleepLogs } from "./sleep-seed";
 import type { SleepLog } from "./types";
 
-const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v1";
+const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v2";
 
 export interface AuthState {
   authenticated: boolean;
@@ -46,12 +45,12 @@ function getPreviewLogs(): SleepLog[] {
       const parsed = JSON.parse(raw) as SleepLog[];
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-    // Seed 2026 preview data on first visit before cloud env is configured
-    const seeded = parseSleepText(SLEEP_2026_RAW, 2026).logs;
+    // Seed 2024-2026 preview data on first visit before cloud env is configured
+    const seeded = getSeedSleepLogs();
     localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(seeded));
     return seeded;
   } catch {
-    return parseSleepText(SLEEP_2026_RAW, 2026).logs;
+    return getSeedSleepLogs();
   }
 }
 

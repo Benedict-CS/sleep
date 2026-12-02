@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/server/auth";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
+import { getSeedSleepLogs } from "@/lib/sleep-seed";
 import type { SleepLog } from "@/lib/types";
 
 const PAGE_SIZE = 500;
@@ -25,6 +26,20 @@ export async function GET() {
     }
 
     const supabase = getSupabaseAdmin();
+
+    // 若資料庫完全為空（首次上線），自動匯入內建的 2024–2026 歷史睡眠紀錄
+    const { count: existingTotalCount, error: countErr } = await supabase
+      .from("sleep_logs")
+      .select("id", { count: "exact", head: true });
+
+    if (!countErr && existingTotalCount === 0) {
+      const seedLogs = getSeedSleepLogs();
+      for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
+        const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
+        await supabase.from("sleep_logs").upsert(chunk, { onConflict: "id" });
+      }
+    }
+
     const rows: SleepLog[] = [];
     let offset = 0;
 

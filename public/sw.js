@@ -1,4 +1,4 @@
-const CACHE_NAME = "sleep-pwa-v1";
+const CACHE_NAME = "sleep-pwa-v2";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",

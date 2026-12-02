@@ -21,7 +21,7 @@ import {
   formatDurationLabel,
   parseSleepText,
 } from "@/lib/sleep-parser";
-import { SLEEP_2026_RAW } from "@/lib/sleep-2026-seed";
+import { SLEEP_ALL_SEED_RAW } from "@/lib/sleep-seed";
 import type { SleepLog } from "@/lib/types";
 
 export default function ImportPage() {
@@ -124,11 +124,11 @@ export default function ImportPage() {
           />
           <button
             type="button"
-            onClick={() => setRawText(SLEEP_2026_RAW)}
+            onClick={() => setRawText(SLEEP_ALL_SEED_RAW)}
             className="flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            預載 2026 完整範例
+            預載 2024–2026 全部紀錄
           </button>
         </div>
 

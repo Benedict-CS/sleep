@@ -113,4 +113,12 @@ const nov08 = res2425.logs.find((l) => l.wake_date === "2024-11-08");
 assert.equal(nov08?.wake_at, "09:15");
 assert.equal(nov08?.duration_min, 415);
 
-console.log(`sleep-parser.test.ts: ALL PASSED (2026 logs=${full2026.logs.length})`);
+// 7. Full 2024-2026 bundled seed validation
+import { SLEEP_ALL_SEED_RAW } from "./sleep-seed";
+const fullAll = parseSleepText(SLEEP_ALL_SEED_RAW, 2024);
+assert.equal(fullAll.unparsed.length, 0);
+assert.ok(fullAll.logs.length > 1000);
+
+console.log(
+  `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
+);
