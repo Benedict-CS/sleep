@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Moon } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
 import { BottomNav } from "@/components/BottomNav";
+import { CloudRefreshManager } from "@/components/CloudRefreshManager";
 
 export const metadata: Metadata = {
   title: "Sleep - 睡眠作息日誌",
@@ -63,6 +64,7 @@ export default function RootLayout({
             {children}
           </main>
 
+          <CloudRefreshManager />
           <BottomNav />
         </AuthGuard>
 

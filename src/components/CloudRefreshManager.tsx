@@ -1,0 +1,34 @@
+"use client";
+
+import { useEffect } from "react";
+import { notifySleepDataChanged } from "@/lib/sleep-client";
+
+export function CloudRefreshManager() {
+  useEffect(() => {
+    let lastRefresh = 0;
+
+    function triggerRefresh() {
+      const now = Date.now();
+      if (now - lastRefresh < 3000) return;
+      lastRefresh = now;
+      notifySleepDataChanged();
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === "visible") {
+        triggerRefresh();
+      }
+    }
+
+    window.addEventListener("focus", triggerRefresh);
+    window.addEventListener("online", triggerRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", triggerRefresh);
+      window.removeEventListener("online", triggerRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  return null;
+}
