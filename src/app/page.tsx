@@ -53,8 +53,8 @@ export default function HomePage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formDate, setFormDate] = useState(() => getLocalDateString());
-  const [formSleepAt, setFormSleepAt] = useState("01:30");
-  const [formWakeAt, setFormWakeAt] = useState("08:30");
+  const [formSleepAt, setFormSleepAt] = useState("01:15");
+  const [formWakeAt, setFormWakeAt] = useState("08:15");
   const [formStatus, setFormStatus] = useState<SleepStatus>("normal");
   const [formIsNap, setFormIsNap] = useState(false);
   const [formNote, setFormNote] = useState("");
@@ -107,8 +107,8 @@ export default function HomePage() {
     const today = getLocalDateString();
     setEditingId(null);
     setFormDate(today);
-    setFormSleepAt("01:30");
-    setFormWakeAt(roundToFiveMinutes(new Date()));
+    setFormSleepAt("01:15");
+    setFormWakeAt("08:15");
     setFormStatus("normal");
     setFormIsNap(false);
     setFormNote("");
@@ -119,8 +119,8 @@ export default function HomePage() {
   function openEditForm(log: SleepLog) {
     setEditingId(log.id);
     setFormDate(log.wake_date);
-    setFormSleepAt(log.sleep_at || "01:30");
-    setFormWakeAt(log.wake_at || "08:30");
+    setFormSleepAt(log.sleep_at || "01:15");
+    setFormWakeAt(log.wake_at || "08:15");
     setFormStatus(
       log.status === "special"
         ? "special"
@@ -632,9 +632,16 @@ export default function HomePage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      起床時間
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs text-slate-400">起床時間</label>
+                      <button
+                        type="button"
+                        onClick={() => setFormWakeAt(roundToFiveMinutes(new Date()))}
+                        className="text-[10px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                      >
+                        帶入現在
+                      </button>
+                    </div>
                     <input
                       type="time"
                       value={formWakeAt}
