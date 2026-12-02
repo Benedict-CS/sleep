@@ -6,8 +6,10 @@ import type { SleepLog } from "@/lib/types";
 
 const PAGE_SIZE = 500;
 const CHUNK_SIZE = 200;
+const SELECT_COLUMNS =
+  "id,wake_date,month_key,year,sleep_at,wake_at,duration_min,reported_duration_min,status,is_nap,note,created_at,updated_at,deleted_at";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
@@ -25,18 +27,22 @@ export async function GET() {
       return NextResponse.json({ error: "未登入" }, { status: 401 });
     }
 
+    const { searchParams } = new URL(req.url);
+    const since = searchParams.get("since");
     const supabase = getSupabaseAdmin();
 
-    // 若資料庫完全為空（首次上線），自動匯入內建的 2024–2026 歷史睡眠紀錄
-    const { count: existingTotalCount, error: countErr } = await supabase
-      .from("sleep_logs")
-      .select("id", { count: "exact", head: true });
+    // 僅在全量讀取（無 since）時檢查是否需要首次自動匯入
+    if (!since) {
+      const { count: existingTotalCount, error: countErr } = await supabase
+        .from("sleep_logs")
+        .select("id", { count: "exact", head: true });
 
-    if (!countErr && existingTotalCount === 0) {
-      const seedLogs = getSeedSleepLogs();
-      for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
-        const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
-        await supabase.from("sleep_logs").upsert(chunk, { onConflict: "id" });
+      if (!countErr && existingTotalCount === 0) {
+        const seedLogs = getSeedSleepLogs();
+        for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
+          const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
+          await supabase.from("sleep_logs").upsert(chunk, { onConflict: "id" });
+        }
       }
     }
 
@@ -44,13 +50,20 @@ export async function GET() {
     let offset = 0;
 
     while (true) {
-      const { data, error } = await supabase
+      let query = supabase
         .from("sleep_logs")
-        .select("*")
-        .is("deleted_at", null)
+        .select(SELECT_COLUMNS)
         .order("wake_date", { ascending: false })
         .order("id", { ascending: true })
         .range(offset, offset + PAGE_SIZE - 1);
+
+      if (since) {
+        query = query.gt("updated_at", since);
+      } else {
+        query = query.is("deleted_at", null);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         return NextResponse.json(
@@ -66,7 +79,7 @@ export async function GET() {
     }
 
     return NextResponse.json(
-      { logs: rows, configured: true },
+      { logs: rows, configured: true, delta: Boolean(since) },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err: any) {

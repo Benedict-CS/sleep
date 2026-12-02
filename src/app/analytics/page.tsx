@@ -18,7 +18,9 @@ import type { SleepLog } from "@/lib/types";
 
 export default function AnalyticsPage() {
   const [logs, setLogs] = useState<SleepLog[]>([]);
-  const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [selectedYear, setSelectedYear] = useState<string>(() =>
+    String(new Date().getFullYear())
+  );
 
   const refresh = useCallback(async () => {
     try {

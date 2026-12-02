@@ -9,7 +9,7 @@ export function CloudRefreshManager() {
 
     function triggerRefresh() {
       const now = Date.now();
-      if (now - lastRefresh < 3000) return;
+      if (now - lastRefresh < 30_000) return;
       lastRefresh = now;
       notifySleepDataChanged();
     }

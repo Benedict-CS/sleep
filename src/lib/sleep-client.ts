@@ -2,6 +2,7 @@ import { getSeedSleepLogs } from "./sleep-seed";
 import type { SleepLog } from "./types";
 
 const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v2";
+const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v1";
 
 export interface AuthState {
   authenticated: boolean;
@@ -11,10 +12,11 @@ export interface AuthState {
 }
 
 let cachedLogs: SleepLog[] | null = null;
+let cachedMaxUpdatedAt: string | null = null;
 let cachedAt = 0;
 
 export function notifySleepDataChanged() {
-  cachedLogs = null;
+  cachedAt = 0;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("sleep:data_changed"));
   }
@@ -45,7 +47,6 @@ function getPreviewLogs(): SleepLog[] {
       const parsed = JSON.parse(raw) as SleepLog[];
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-    // Seed 2024-2026 preview data on first visit before cloud env is configured
     const seeded = getSeedSleepLogs();
     localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(seeded));
     return seeded;
@@ -61,26 +62,88 @@ function savePreviewLogs(logs: SleepLog[]) {
   } catch {}
 }
 
+function computeMaxUpdatedAt(logs: SleepLog[], prev?: string | null): string | null {
+  let maxTs = prev || "";
+  for (const l of logs) {
+    if (l.updated_at && l.updated_at > maxTs) {
+      maxTs = l.updated_at;
+    }
+  }
+  return maxTs || null;
+}
+
+function readCloudCache(): { logs: SleepLog[]; maxUpdatedAt: string } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(CLOUD_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      Array.isArray(parsed?.logs) &&
+      typeof parsed?.maxUpdatedAt === "string" &&
+      parsed.maxUpdatedAt
+    ) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function writeCloudCache(logs: SleepLog[], maxUpdatedAt: string | null) {
+  if (typeof window === "undefined" || !maxUpdatedAt) return;
+  try {
+    localStorage.setItem(
+      CLOUD_CACHE_KEY,
+      JSON.stringify({ logs, maxUpdatedAt })
+    );
+  } catch {}
+}
+
+function sortActiveLogs(logs: SleepLog[]): SleepLog[] {
+  return logs
+    .filter((l) => !l.deleted_at)
+    .sort((a, b) => b.wake_date.localeCompare(a.wake_date) || a.id.localeCompare(b.id));
+}
+
 export async function loadSleepLogs(force = false): Promise<{
   logs: SleepLog[];
   previewMode: boolean;
 }> {
   const now = Date.now();
-  if (!force && cachedLogs && now - cachedAt < 8000) {
+  if (!force && cachedLogs && now - cachedAt < 30_000) {
     return { logs: cachedLogs, previewMode: false };
   }
 
-  const res = await fetch("/api/sleep", {
+  // Read-through delta cache: only pull rows updated since last sync
+  if (!cachedLogs) {
+    const disk = readCloudCache();
+    if (disk) {
+      cachedLogs = disk.logs;
+      cachedMaxUpdatedAt = disk.maxUpdatedAt;
+    }
+  }
+
+  const qs = cachedMaxUpdatedAt
+    ? `?since=${encodeURIComponent(cachedMaxUpdatedAt)}`
+    : "";
+
+  const res = await fetch(`/api/sleep${qs}`, {
     method: "GET",
     credentials: "include",
     cache: "no-store",
   });
 
   if (res.status === 503) {
-    const logs = getPreviewLogs()
-      .filter((l) => !l.deleted_at)
-      .sort((a, b) => b.wake_date.localeCompare(a.wake_date) || a.id.localeCompare(b.id));
+    const logs = sortActiveLogs(getPreviewLogs());
     return { logs, previewMode: true };
+  }
+
+  if (res.status === 401) {
+    cachedLogs = null;
+    cachedMaxUpdatedAt = null;
+    try {
+      localStorage.removeItem(CLOUD_CACHE_KEY);
+    } catch {}
   }
 
   const data = await res.json().catch(() => ({}));
@@ -88,12 +151,29 @@ export async function loadSleepLogs(force = false): Promise<{
     throw new Error(data?.error || `讀取失敗 (HTTP ${res.status})`);
   }
 
-  const logs = ((data?.logs || []) as SleepLog[]).sort(
-    (a, b) => b.wake_date.localeCompare(a.wake_date) || a.id.localeCompare(b.id)
-  );
-  cachedLogs = logs;
+  const incoming = (data?.logs || []) as SleepLog[];
+
+  let merged: SleepLog[];
+  if (data?.delta && cachedLogs) {
+    const map = new Map(cachedLogs.map((l) => [l.id, l]));
+    for (const row of incoming) {
+      if (row.deleted_at) {
+        map.delete(row.id);
+      } else {
+        map.set(row.id, row);
+      }
+    }
+    merged = sortActiveLogs(Array.from(map.values()));
+    cachedMaxUpdatedAt = computeMaxUpdatedAt(incoming, cachedMaxUpdatedAt);
+  } else {
+    merged = sortActiveLogs(incoming);
+    cachedMaxUpdatedAt = computeMaxUpdatedAt(incoming);
+  }
+
+  cachedLogs = merged;
   cachedAt = now;
-  return { logs, previewMode: false };
+  writeCloudCache(merged, cachedMaxUpdatedAt);
+  return { logs: merged, previewMode: false };
 }
 
 export async function saveSleepLog(
