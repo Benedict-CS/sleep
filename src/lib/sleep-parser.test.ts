@@ -75,4 +75,42 @@ assert.equal(full2026.specials.length, 1); // 04/04 飛機上
 assert.equal(full2026.comments.length, 2); // 怎麼不見一天了, 怎麼又不見一天
 assert.equal(full2026.mismatches.length, 2); // 01/23, 09/28
 
+// 6. 2024-2025 edge cases (.m., 23:55a.m., 11:xxa.m.->23:xx, duplicate lines, X cancelled)
+const sample2425 = `## 2025 睡覺
+2025
+06/26 睡飛機上 （2-3小時）
+06/29 11:30a.m. 08:30a.m. 9hrs00mins
+8/22 12:15a.m. 08:15a.m. 8hrs00mins X
+8/22 01:15a.m. 07:30a.m. 6hrs15mins
+10/22 23:55a.m. 07:10a.m. 7hrs15mins
+
+## 2024 睡覺
+2024
+02/26 01:15a.m. 09:15a.m. 8hrs00mins
+02/26 01:15a.m. 09:15a.m. 8hrs00mins
+11/08 02:20a.m. 09:15.m. 6hrs55mins
+12/28 04:35a.m. 08:15a.m. 3hrs40mins 有睡一點 地震
+12/30 不知道去哪裡了`;
+
+const res2425 = parseSleepText(sample2425);
+assert.equal(res2425.unparsed.length, 0);
+assert.equal(res2425.logs.length, 8); // 8/22 X skipped, duplicate 02/26 skipped, 2 specials (06/26, 12/30)
+assert.equal(res2425.mismatches.length, 0);
+
+const jun29 = res2425.logs.find((l) => l.wake_date === "2025-06-29");
+assert.equal(jun29?.sleep_at, "23:30");
+assert.equal(jun29?.duration_min, 540);
+
+const aug22 = res2425.logs.find((l) => l.wake_date === "2025-08-22");
+assert.equal(aug22?.sleep_at, "01:15");
+assert.equal(aug22?.duration_min, 375);
+
+const oct22 = res2425.logs.find((l) => l.wake_date === "2025-10-22");
+assert.equal(oct22?.sleep_at, "23:55");
+assert.equal(oct22?.duration_min, 435);
+
+const nov08 = res2425.logs.find((l) => l.wake_date === "2024-11-08");
+assert.equal(nov08?.wake_at, "09:15");
+assert.equal(nov08?.duration_min, 415);
+
 console.log(`sleep-parser.test.ts: ALL PASSED (2026 logs=${full2026.logs.length})`);

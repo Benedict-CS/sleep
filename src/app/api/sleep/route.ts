@@ -8,11 +8,6 @@ const CHUNK_SIZE = 200;
 
 export async function GET() {
   try {
-    const user = await getAuthenticatedUser();
-    if (!user) {
-      return NextResponse.json({ error: "未登入" }, { status: 401 });
-    }
-
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
         {
@@ -22,6 +17,11 @@ export async function GET() {
         },
         { status: 503, headers: { "Cache-Control": "no-store" } }
       );
+    }
+
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: "未登入" }, { status: 401 });
     }
 
     const supabase = getSupabaseAdmin();

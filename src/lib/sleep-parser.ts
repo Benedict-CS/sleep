@@ -13,13 +13,13 @@ export function normalizeRawLine(line: string): string {
 
 /**
  * Parse flexible time tokens like:
- * - "03:40a.m." / "01:15 a.m" / "12:00a.m." / "00:45a.m."
- * - "11:30p.m." / "12:30 pm" / "23:30"
+ * - "03:40a.m." / "01:15 a.m" / "12:00a.m." / "00:45a.m." / "09:15.m."
+ * - "11:30p.m." / "12:30 pm" / "23:30" / "23:55a.m."
  * Returns 24-hour "HH:MM" or null if invalid.
  */
 export function parseFlexibleTime(token: string): string | null {
   const cleaned = normalizeRawLine(token).toLowerCase().replace(/\s+/g, "");
-  const m = cleaned.match(/^(\d{1,2}):(\d{2})(a\.?m\.?|p\.?m\.?)?$/i);
+  const m = cleaned.match(/^(\d{1,2}):(\d{2})(a\.?m\.?|p\.?m\.?|\.m\.?)?$/i);
   if (!m) return null;
 
   let hour = parseInt(m[1], 10);
@@ -28,10 +28,13 @@ export function parseFlexibleTime(token: string): string | null {
 
   if (minute < 0 || minute > 59) return null;
 
-  if (meridiem.startsWith("a")) {
-    // 支援 12:xx a.m. 與 00:xx a.m. 都視為凌晨 00:xx
+  if (meridiem.startsWith("a") || meridiem.startsWith(".m")) {
+    // 支援 12:xx a.m. 與 00:xx a.m. 都視為凌晨 00:xx；
+    // 23:55a.m. 等 13~23 點誤加 a.m. 的情況保留 24 小時制
     if (hour === 12 || hour === 0) {
       hour = 0;
+    } else if (hour >= 13 && hour <= 23) {
+      // keep 24h hour as-is
     } else if (hour < 0 || hour > 11) {
       return null;
     }
@@ -40,6 +43,8 @@ export function parseFlexibleTime(token: string): string | null {
       hour = 12;
     } else if (hour >= 1 && hour <= 11) {
       hour += 12;
+    } else if (hour >= 13 && hour <= 23) {
+      // keep 24h hour as-is
     } else {
       return null;
     }
@@ -161,6 +166,7 @@ export function parseSleepText(
   const rawLines = rawInput.split(/\r?\n/);
   let currentYear = defaultYear;
   const dateCounts = new Map<string, number>();
+  const seenSignatures = new Set<string>();
 
   const logs: SleepLog[] = [];
   const parsedLines: ParsedSleepLine[] = [];
@@ -222,23 +228,65 @@ export function parseSleepText(
     const wakeDate = `${rowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const monthKey = wakeDate.slice(0, 7);
 
-    const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
-    dateCounts.set(wakeDate, nextSeq);
-    const id = nextSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${nextSeq}`;
+    // 若整行結尾是獨立的 "X"（例如 "8/22 12:15a.m. 08:15a.m. 8hrs00mins X"），視為作廢紀錄略過
+    if (/\s+X$/i.test(rest)) {
+      const skippedLine: ParsedSleepLine = {
+        lineNumber,
+        raw,
+        kind: "comment",
+        wake_date: wakeDate,
+        note: `已標記作廢 (${clean})`,
+      };
+      parsedLines.push(skippedLine);
+      comments.push(skippedLine);
+      continue;
+    }
 
     // Match two time tokens, optional duration token, optional trailing note
     const sleepMatch = rest.match(
-      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)?)\s+(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)?)(?:\s+(\d{1,2}hrs?\d{1,2}mins?))?(?:\s+(.+))?$/i
+      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)\s+(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s+(\d{1,2}hrs?\d{1,2}mins?))?(?:\s+(.+))?$/i
     );
 
     if (sleepMatch) {
-      const sleepAt = parseFlexibleTime(sleepMatch[1]);
+      let sleepAt = parseFlexibleTime(sleepMatch[1]);
       const wakeAt = parseFlexibleTime(sleepMatch[2]);
       const reportedDur = sleepMatch[3] ? parseDurationToken(sleepMatch[3]) : null;
       const note = sleepMatch[4]?.trim() || null;
 
       if (sleepAt && wakeAt) {
-        const calcDur = calcDurationMinutes(sleepAt, wakeAt);
+        let calcDur = calcDurationMinutes(sleepAt, wakeAt);
+
+        // 自動修正 11:xxa.m. 筆誤為 23:xx (當手寫時長與 23:xx -> wakeAt 完全吻合時，如 11:30a.m. -> 08:30a.m. 9hrs00mins)
+        if (
+          reportedDur !== null &&
+          calcDur !== reportedDur &&
+          sleepAt.startsWith("11:")
+        ) {
+          const candidatePm = `23:${sleepAt.slice(3)}`;
+          if (calcDurationMinutes(candidatePm, wakeAt) === reportedDur) {
+            sleepAt = candidatePm;
+            calcDur = reportedDur;
+          }
+        }
+
+        // 若同一天出現完全重複的一筆（如複製貼上重複兩次 02/26~02/28），自動去重
+        const sig = `${wakeDate}|${sleepAt}|${wakeAt}|${note || ""}`;
+        if (seenSignatures.has(sig)) {
+          parsedLines.push({
+            lineNumber,
+            raw,
+            kind: "comment",
+            wake_date: wakeDate,
+            note: `重複紀錄已略過 (${clean})`,
+          });
+          continue;
+        }
+        seenSignatures.add(sig);
+
+        const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
+        dateCounts.set(wakeDate, nextSeq);
+        const id = nextSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${nextSeq}`;
+
         const durationMismatch =
           reportedDur !== null && reportedDur !== calcDur;
 
@@ -280,6 +328,10 @@ export function parseSleepText(
         continue;
       }
     }
+
+    const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
+    dateCounts.set(wakeDate, nextSeq);
+    const id = nextSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${nextSeq}`;
 
     // Otherwise treat as special day entry (e.g. "04/04 飛機上")
     const specialLog: SleepLog = {
