@@ -1,0 +1,163 @@
+import { NextResponse } from "next/server";
+import { getAuthenticatedUser } from "@/lib/server/auth";
+import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
+import type { SleepLog } from "@/lib/types";
+
+const PAGE_SIZE = 500;
+const CHUNK_SIZE = 200;
+
+export async function GET() {
+  try {
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: "未登入" }, { status: 401 });
+    }
+
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        {
+          error: "尚未設定 SUPABASE_URL 或 SUPABASE_SECRET_KEY",
+          configured: false,
+          logs: [],
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const supabase = getSupabaseAdmin();
+    const rows: SleepLog[] = [];
+    let offset = 0;
+
+    while (true) {
+      const { data, error } = await supabase
+        .from("sleep_logs")
+        .select("*")
+        .is("deleted_at", null)
+        .order("wake_date", { ascending: false })
+        .order("id", { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (error) {
+        return NextResponse.json(
+          { error: `讀取 sleep_logs 失敗: ${error.message}` },
+          { status: 500, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
+      const page = (data || []) as SleepLog[];
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) break;
+      offset += PAGE_SIZE;
+    }
+
+    return NextResponse.json(
+      { logs: rows, configured: true },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || "讀取雲端睡眠資料失敗" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: "未登入" }, { status: 401 });
+    }
+
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json(
+        { error: "尚未設定 SUPABASE_URL 或 SUPABASE_SECRET_KEY" },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const body = await req.json();
+    const action = body?.action as string;
+    const supabase = getSupabaseAdmin();
+    const now = new Date().toISOString();
+
+    if (action === "upsert") {
+      const log = body?.log as SleepLog | undefined;
+      if (!log || !log.id || !log.wake_date) {
+        return NextResponse.json({ error: "無效的睡眠紀錄資料" }, { status: 400 });
+      }
+      const payload = {
+        ...log,
+        month_key: log.wake_date.slice(0, 7),
+        year: parseInt(log.wake_date.slice(0, 4), 10),
+        updated_at: now,
+        deleted_at: null,
+      };
+      const { error } = await supabase
+        .from("sleep_logs")
+        .upsert(payload, { onConflict: "id" });
+
+      if (error) {
+        return NextResponse.json(
+          { error: `儲存失敗: ${error.message}` },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({ success: true, log: payload });
+    }
+
+    if (action === "bulk_upsert") {
+      const logs = Array.isArray(body?.logs) ? (body.logs as SleepLog[]) : [];
+      if (logs.length === 0) {
+        return NextResponse.json({ success: true, count: 0 });
+      }
+
+      for (let i = 0; i < logs.length; i += CHUNK_SIZE) {
+        const chunk = logs.slice(i, i + CHUNK_SIZE).map((l) => ({
+          ...l,
+          month_key: l.wake_date.slice(0, 7),
+          year: parseInt(l.wake_date.slice(0, 4), 10),
+          updated_at: now,
+          deleted_at: null,
+        }));
+        const { error } = await supabase
+          .from("sleep_logs")
+          .upsert(chunk, { onConflict: "id" });
+        if (error) {
+          return NextResponse.json(
+            { error: `批次匯入失敗 (第 ${i + 1} 筆起): ${error.message}` },
+            { status: 500 }
+          );
+        }
+      }
+
+      return NextResponse.json({ success: true, count: logs.length });
+    }
+
+    if (action === "delete") {
+      const id = typeof body?.id === "string" ? body.id : "";
+      if (!id) {
+        return NextResponse.json({ error: "缺少紀錄 ID" }, { status: 400 });
+      }
+      const { error } = await supabase
+        .from("sleep_logs")
+        .update({ deleted_at: now, updated_at: now })
+        .eq("id", id);
+
+      if (error) {
+        return NextResponse.json(
+          { error: `刪除失敗: ${error.message}` },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({ success: true });
+    }
+
+    return NextResponse.json({ error: "不支援的操作類型" }, { status: 400 });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || "寫入雲端睡眠資料失敗" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

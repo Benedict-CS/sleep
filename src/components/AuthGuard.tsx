@@ -1,0 +1,182 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { Eye, EyeOff, Lock, Moon, Sparkles } from "lucide-react";
+import { fetchAuthState, type AuthState } from "@/lib/sleep-client";
+
+export function AuthGuard({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState | null>(null);
+  const [username, setUsername] = useState("Benedict");
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
+  const [showPass, setShowPass] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function refresh() {
+    try {
+      const s = await fetchAuthState();
+      setState(s);
+    } catch {
+      setState({
+        authenticated: false,
+        user: null,
+        authConfigured: false,
+        supabaseConfigured: false,
+      });
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ username, password, remember }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "登入失敗");
+      } else {
+        await refresh();
+      }
+    } catch {
+      setError("網路連線異常，請重試");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (state === null) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#080b14] text-slate-400">
+        <div className="flex items-center gap-2 text-sm">
+          <Moon className="w-5 h-5 text-indigo-400 animate-pulse" />
+          <span>載入睡眠紀錄中…</span>
+        </div>
+      </div>
+    );
+  }
+
+  // If server secret isn't configured yet, allow preview mode with a clear banner
+  if (!state.authConfigured) {
+    return (
+      <>
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 text-center">
+          預覽模式（已預載 2026 紀錄）：尚未設定{" "}
+          <code className="font-mono text-amber-300">SUPABASE_URL</code> 與{" "}
+          <code className="font-mono text-amber-300">SUPABASE_SECRET_KEY</code>
+          ，目前變更暫存於本機瀏覽器。
+        </div>
+        {children}
+      </>
+    );
+  }
+
+  if (!state.authenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#080b14] px-4">
+        <form
+          onSubmit={handleLogin}
+          className="w-full max-w-sm bg-[#101626] border border-[#232e48] rounded-2xl p-6 shadow-2xl space-y-4"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center">
+              <Moon className="w-5 h-5 text-indigo-300" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-slate-100 flex items-center gap-1.5">
+                Sleep 日誌
+                <Sparkles className="w-4 h-4 text-teal-300" />
+              </h1>
+              <p className="text-xs text-slate-400">個人雲端睡眠與作息追蹤</p>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">帳號</label>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">密碼</label>
+              <div className="relative">
+                <input
+                  type={showPass ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="輸入密碼"
+                  className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 pr-10 text-sm text-slate-100 focus:outline-none focus:border-indigo-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1"
+                  aria-label="顯示或隱藏密碼"
+                >
+                  {showPass ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300 select-none cursor-pointer">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="rounded border-[#232e48] bg-[#080b14] accent-indigo-400"
+              />
+              記住此裝置 30 天
+            </label>
+          </div>
+
+          {error && (
+            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold py-2.5 text-sm transition-colors cursor-pointer"
+          >
+            <Lock className="w-4 h-4" />
+            {submitting ? "驗證中…" : "登入"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {!state.supabaseConfigured && (
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 text-center">
+          預覽模式：尚未設定{" "}
+          <code className="font-mono text-amber-300">SUPABASE_URL</code>，目前暫存於本機。
+        </div>
+      )}
+      {children}
+    </>
+  );
+}

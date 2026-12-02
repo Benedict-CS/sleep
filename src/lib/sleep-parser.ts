@@ -1,0 +1,326 @@
+import type { ParsedSleepLine, SleepLog, SleepParseResult } from "./types";
+
+/**
+ * Normalize full-width characters and whitespace in raw sleep log lines.
+ */
+export function normalizeRawLine(line: string): string {
+  return line
+    .replace(/\uFF1A/g, ":") // 全形冒號 ： -> :
+    .replace(/\u3000/g, " ") // 全形空白
+    .replace(/[。，]+$/g, "") // 行尾句號逗號
+    .trim();
+}
+
+/**
+ * Parse flexible time tokens like:
+ * - "03:40a.m." / "01:15 a.m" / "12:00a.m." / "00:45a.m."
+ * - "11:30p.m." / "12:30 pm" / "23:30"
+ * Returns 24-hour "HH:MM" or null if invalid.
+ */
+export function parseFlexibleTime(token: string): string | null {
+  const cleaned = normalizeRawLine(token).toLowerCase().replace(/\s+/g, "");
+  const m = cleaned.match(/^(\d{1,2}):(\d{2})(a\.?m\.?|p\.?m\.?)?$/i);
+  if (!m) return null;
+
+  let hour = parseInt(m[1], 10);
+  const minute = parseInt(m[2], 10);
+  const meridiem = m[3]?.toLowerCase() || "";
+
+  if (minute < 0 || minute > 59) return null;
+
+  if (meridiem.startsWith("a")) {
+    // 支援 12:xx a.m. 與 00:xx a.m. 都視為凌晨 00:xx
+    if (hour === 12 || hour === 0) {
+      hour = 0;
+    } else if (hour < 0 || hour > 11) {
+      return null;
+    }
+  } else if (meridiem.startsWith("p")) {
+    if (hour === 12) {
+      hour = 12;
+    } else if (hour >= 1 && hour <= 11) {
+      hour += 12;
+    } else {
+      return null;
+    }
+  } else {
+    if (hour < 0 || hour > 23) return null;
+  }
+
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function timeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map((n) => parseInt(n, 10));
+  return (isNaN(h) ? 0 : h) * 60 + (isNaN(m) ? 0 : m);
+}
+
+/**
+ * Calculate sleep duration in minutes from 24h HH:MM strings.
+ * Handles crossing midnight automatically (e.g., 23:30 -> 07:00 = 450 mins).
+ */
+export function calcDurationMinutes(sleepAt: string, wakeAt: string): number {
+  const s = timeToMinutes(sleepAt);
+  const w = timeToMinutes(wakeAt);
+  const diff = w - s;
+  return diff < 0 ? diff + 1440 : diff;
+}
+
+/**
+ * Parse duration strings like "7hrs00mins", "6hrs35mins", "7hr5min".
+ */
+export function parseDurationToken(token: string): number | null {
+  const m = token.trim().match(/^(\d{1,2})hrs?(\d{1,2})mins?$/i);
+  if (!m) return null;
+  const hrs = parseInt(m[1], 10);
+  const mins = parseInt(m[2], 10);
+  if (mins < 0 || mins > 59) return null;
+  return hrs * 60 + mins;
+}
+
+export function formatDurationLabel(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const hrs = Math.floor(safe / 60);
+  const mins = safe % 60;
+  return `${hrs}hrs${String(mins).padStart(2, "0")}mins`;
+}
+
+export function formatDurationChinese(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const hrs = Math.floor(safe / 60);
+  const mins = safe % 60;
+  return `${hrs} 小時 ${String(mins).padStart(2, "0")} 分`;
+}
+
+/**
+ * Format 24h "HH:MM" into user's classic format like "03:40a.m." or "11:30p.m.".
+ * Keeps midnight hour as "00:xxa.m." matching user's 2026 style.
+ */
+export function formatTimeAMPM(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = parseInt(hStr, 10);
+  const m = String(parseInt(mStr, 10)).padStart(2, "0");
+  if (h < 12) {
+    return `${String(h).padStart(2, "0")}:${m}a.m.`;
+  }
+  const pmH = h === 12 ? 12 : h - 12;
+  return `${String(pmH).padStart(2, "0")}:${m}p.m.`;
+}
+
+export function formatSleepLine(log: SleepLog): string {
+  const mmdd = log.wake_date.slice(5).replace("-", "/");
+  if (log.status === "special") {
+    return `${mmdd} ${log.note || "特殊紀錄"}`.trim();
+  }
+  if (log.status === "in_progress" || !log.sleep_at || !log.wake_at) {
+    return `${mmdd} ${log.sleep_at ? formatTimeAMPM(log.sleep_at) : "--:--"} (睡眠中)${log.note ? ` ${log.note}` : ""}`;
+  }
+  const dur =
+    typeof log.duration_min === "number"
+      ? log.duration_min
+      : calcDurationMinutes(log.sleep_at, log.wake_at);
+  const noteSuffix = log.note ? ` ${log.note}` : "";
+  return `${mmdd} ${formatTimeAMPM(log.sleep_at)} ${formatTimeAMPM(log.wake_at)} ${formatDurationLabel(dur)}${noteSuffix}`;
+}
+
+export function exportLogsToClassicText(logs: SleepLog[]): string {
+  const active = logs
+    .filter((l) => !l.deleted_at)
+    .sort((a, b) => a.wake_date.localeCompare(b.wake_date) || a.id.localeCompare(b.id));
+
+  const lines: string[] = [];
+  let lastYear: number | null = null;
+  let lastMonth: string | null = null;
+
+  for (const log of active) {
+    if (log.year !== lastYear) {
+      if (lines.length > 0) lines.push("");
+      lines.push(`## ${log.year} 睡覺`);
+      lines.push(String(log.year));
+      lastYear = log.year;
+      lastMonth = null;
+    }
+    const month = log.wake_date.slice(5, 7);
+    if (lastMonth !== null && month !== lastMonth) {
+      lines.push("");
+    }
+    lastMonth = month;
+    lines.push(formatSleepLine(log));
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Parse raw multi-line sleep text (2022–2026 style) into structured SleepLog entries.
+ */
+export function parseSleepText(
+  rawInput: string,
+  defaultYear = new Date().getFullYear()
+): SleepParseResult {
+  const rawLines = rawInput.split(/\r?\n/);
+  let currentYear = defaultYear;
+  const dateCounts = new Map<string, number>();
+
+  const logs: SleepLog[] = [];
+  const parsedLines: ParsedSleepLine[] = [];
+  const mismatches: ParsedSleepLine[] = [];
+  const specials: ParsedSleepLine[] = [];
+  const comments: ParsedSleepLine[] = [];
+  const unparsed: ParsedSleepLine[] = [];
+
+  const nowIso = new Date().toISOString();
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const lineNumber = i + 1;
+    const raw = rawLines[i];
+    const clean = normalizeRawLine(raw);
+
+    if (!clean) {
+      parsedLines.push({ lineNumber, raw, kind: "blank" });
+      continue;
+    }
+
+    // Year header like "## 2026 睡覺" or "2026"
+    const yearHeaderMatch = clean.match(/^(?:##\s*)?(20\d{2})(?:\s+睡覺)?$/);
+    if (yearHeaderMatch) {
+      currentYear = parseInt(yearHeaderMatch[1], 10);
+      parsedLines.push({ lineNumber, raw, kind: "year_header" });
+      continue;
+    }
+
+    // Date prefix: "MM/DD ..." or "YYYY/MM/DD ..." or "YYYY-MM-DD ..."
+    const datePrefixMatch = clean.match(
+      /^(?:(20\d{2})[/-])?(\d{1,2})[/-](\d{1,2})\s+(.+)$/
+    );
+    if (!datePrefixMatch) {
+      const commentLine: ParsedSleepLine = {
+        lineNumber,
+        raw,
+        kind: "comment",
+        note: clean,
+      };
+      parsedLines.push(commentLine);
+      comments.push(commentLine);
+      continue;
+    }
+
+    const rowYear = datePrefixMatch[1]
+      ? parseInt(datePrefixMatch[1], 10)
+      : currentYear;
+    const month = parseInt(datePrefixMatch[2], 10);
+    const day = parseInt(datePrefixMatch[3], 10);
+    const rest = datePrefixMatch[4].trim();
+
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      const bad: ParsedSleepLine = { lineNumber, raw, kind: "comment", note: clean };
+      parsedLines.push(bad);
+      unparsed.push(bad);
+      continue;
+    }
+
+    const wakeDate = `${rowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const monthKey = wakeDate.slice(0, 7);
+
+    const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
+    dateCounts.set(wakeDate, nextSeq);
+    const id = nextSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${nextSeq}`;
+
+    // Match two time tokens, optional duration token, optional trailing note
+    const sleepMatch = rest.match(
+      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)?)\s+(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)?)(?:\s+(\d{1,2}hrs?\d{1,2}mins?))?(?:\s+(.+))?$/i
+    );
+
+    if (sleepMatch) {
+      const sleepAt = parseFlexibleTime(sleepMatch[1]);
+      const wakeAt = parseFlexibleTime(sleepMatch[2]);
+      const reportedDur = sleepMatch[3] ? parseDurationToken(sleepMatch[3]) : null;
+      const note = sleepMatch[4]?.trim() || null;
+
+      if (sleepAt && wakeAt) {
+        const calcDur = calcDurationMinutes(sleepAt, wakeAt);
+        const durationMismatch =
+          reportedDur !== null && reportedDur !== calcDur;
+
+        const log: SleepLog = {
+          id,
+          wake_date: wakeDate,
+          month_key: monthKey,
+          year: rowYear,
+          sleep_at: sleepAt,
+          wake_at: wakeAt,
+          duration_min: calcDur,
+          reported_duration_min: reportedDur,
+          status: "normal",
+          is_nap: false,
+          note,
+          raw_text: clean,
+          created_at: nowIso,
+          updated_at: nowIso,
+          deleted_at: null,
+        };
+
+        const item: ParsedSleepLine = {
+          lineNumber,
+          raw,
+          kind: "sleep",
+          wake_date: wakeDate,
+          sleep_at: sleepAt,
+          wake_at: wakeAt,
+          duration_min: calcDur,
+          reported_duration_min: reportedDur,
+          durationMismatch,
+          note,
+          log,
+        };
+
+        logs.push(log);
+        parsedLines.push(item);
+        if (durationMismatch) mismatches.push(item);
+        continue;
+      }
+    }
+
+    // Otherwise treat as special day entry (e.g. "04/04 飛機上")
+    const specialLog: SleepLog = {
+      id,
+      wake_date: wakeDate,
+      month_key: monthKey,
+      year: rowYear,
+      sleep_at: null,
+      wake_at: null,
+      duration_min: null,
+      reported_duration_min: null,
+      status: "special",
+      is_nap: false,
+      note: rest,
+      raw_text: clean,
+      created_at: nowIso,
+      updated_at: nowIso,
+      deleted_at: null,
+    };
+
+    const specialLine: ParsedSleepLine = {
+      lineNumber,
+      raw,
+      kind: "special",
+      wake_date: wakeDate,
+      note: rest,
+      log: specialLog,
+    };
+
+    logs.push(specialLog);
+    parsedLines.push(specialLine);
+    specials.push(specialLine);
+  }
+
+  return {
+    year: currentYear,
+    logs,
+    parsedLines,
+    mismatches,
+    specials,
+    comments,
+    unparsed,
+  };
+}

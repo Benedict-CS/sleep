@@ -1,0 +1,262 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  FileUp,
+  LogOut,
+  Sparkles,
+} from "lucide-react";
+import {
+  bulkImportSleepLogs,
+  fetchAuthState,
+  loadSleepLogs,
+  type AuthState,
+} from "@/lib/sleep-client";
+import {
+  exportLogsToClassicText,
+  formatDurationLabel,
+  parseSleepText,
+} from "@/lib/sleep-parser";
+import { SLEEP_2026_RAW } from "@/lib/sleep-2026-seed";
+import type { SleepLog } from "@/lib/types";
+
+export default function ImportPage() {
+  const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [authState, setAuthState] = useState<AuthState | null>(null);
+  const [rawText, setRawText] = useState("");
+  const [defaultYear, setDefaultYear] = useState("2026");
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [copiedAll, setCopiedAll] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [dataRes, auth] = await Promise.all([
+        loadSleepLogs(),
+        fetchAuthState(),
+      ]);
+      setLogs(dataRes.logs);
+      setPreviewMode(dataRes.previewMode);
+      setAuthState(auth);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const parsed = rawText.trim()
+    ? parseSleepText(
+        rawText,
+        parseInt(defaultYear, 10) || new Date().getFullYear()
+      )
+    : null;
+
+  async function handleImport() {
+    if (!parsed || parsed.logs.length === 0) return;
+    setImporting(true);
+    setImportMsg(null);
+    try {
+      const count = await bulkImportSleepLogs(parsed.logs, previewMode);
+      setImportMsg(`成功匯入 ${count} 筆紀錄${previewMode ? "（預覽本機暫存）" : "至雲端資料庫"}！`);
+      await refresh();
+    } catch (err: any) {
+      setImportMsg(`匯入失敗：${err?.message || "未知錯誤"}`);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function handleCopyAllText() {
+    const text = exportLogsToClassicText(logs);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedAll(true);
+      setTimeout(() => setCopiedAll(false), 1800);
+    } catch {}
+  }
+
+  function handleDownloadJson() {
+    const blob = new Blob([JSON.stringify(logs, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sleep-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    window.location.reload();
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* 1. 純文字匯入工具 */}
+      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="text-base font-bold text-slate-100 flex items-center gap-1.5">
+              <FileUp className="w-4 h-4 text-indigo-300" />
+              純文字歷史日誌匯入
+            </h1>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              支援直接貼上 2022–2026 原格式（含 <code className="font-mono">## 2025 睡覺</code>、全形冒號、<code className="font-mono">12:00a.m.</code> / <code className="font-mono">00:45a.m.</code>）
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="text-xs text-slate-400">預設起始年份：</label>
+          <input
+            type="number"
+            value={defaultYear}
+            onChange={(e) => setDefaultYear(e.target.value)}
+            className="w-24 rounded-lg bg-[#080b14] border border-[#232e48] px-2.5 py-1 text-xs font-mono text-slate-100"
+          />
+          <button
+            type="button"
+            onClick={() => setRawText(SLEEP_2026_RAW)}
+            className="flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            預載 2026 完整範例
+          </button>
+        </div>
+
+        <textarea
+          value={rawText}
+          onChange={(e) => setRawText(e.target.value)}
+          rows={7}
+          placeholder={`貼上你的睡眠筆記，例如：\n## 2025 睡覺\n2025\n01/01 02:30a.m. 09:30a.m. 7hrs00mins`}
+          className="w-full rounded-xl bg-[#080b14] border border-[#232e48] p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-400"
+        />
+
+        {parsed && (
+          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-teal-300 font-semibold">
+                可匯入 {parsed.logs.length} 筆（含 {parsed.specials.length} 筆特殊日）
+              </span>
+              {parsed.comments.length > 0 && (
+                <span className="text-slate-400">
+                  略過純文字行 {parsed.comments.length} 筆
+                </span>
+              )}
+            </div>
+
+            {parsed.mismatches.length > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 space-y-1 text-amber-200">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
+                  偵測到 {parsed.mismatches.length} 筆手算時長誤差（匯入將自動以實際時間差為準）：
+                </div>
+                {parsed.mismatches.slice(0, 8).map((m) => (
+                  <div key={m.lineNumber} className="font-mono text-[11px] pl-5">
+                    {m.wake_date}：原寫{" "}
+                    {formatDurationLabel(m.reported_duration_min ?? 0)} → 實際應為{" "}
+                    <span className="text-teal-300 font-bold">
+                      {formatDurationLabel(m.duration_min ?? 0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleImport}
+              disabled={importing || parsed.logs.length === 0}
+              className="w-full py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer"
+            >
+              {importing ? "匯入中…" : `確認匯入 ${parsed.logs.length} 筆`}
+            </button>
+          </div>
+        )}
+
+        {importMsg && (
+          <div className="text-xs text-teal-300 bg-teal-500/10 border border-teal-500/30 rounded-xl px-3 py-2">
+            {importMsg}
+          </div>
+        )}
+      </div>
+
+      {/* 2. 匯出與備份 */}
+      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
+        <h2 className="text-sm font-bold text-slate-100">
+          資料備份與匯出（目前共 {logs.length} 筆）
+        </h2>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            onClick={handleCopyAllText}
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0b101d] border border-[#232e48] hover:border-indigo-400/40 text-xs font-semibold text-slate-200 cursor-pointer"
+          >
+            {copiedAll ? (
+              <>
+                <Check className="w-4 h-4 text-teal-300" />
+                已複製純文字
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4 text-indigo-300" />
+                複製全部純文字
+              </>
+            )}
+          </button>
+          <button
+            onClick={handleDownloadJson}
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0b101d] border border-[#232e48] hover:border-indigo-400/40 text-xs font-semibold text-slate-200 cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-teal-300" />
+            下載 JSON 備份
+          </button>
+        </div>
+      </div>
+
+      {/* 3. 雲端連線與帳號狀態 */}
+      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2.5 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-slate-400">資料庫狀態</span>
+          <span
+            className={`font-semibold ${
+              authState?.supabaseConfigured ? "text-teal-300" : "text-amber-300"
+            }`}
+          >
+            {authState?.supabaseConfigured
+              ? "已連線至 Supabase 雲端"
+              : "預覽模式（等待設定 SUPABASE_URL / KEY）"}
+          </span>
+        </div>
+
+        {!authState?.supabaseConfigured && (
+          <p className="text-slate-400 leading-relaxed">
+            共用 <code className="font-mono text-indigo-300">workout</code> 的 Supabase Project 時，請在 Supabase Dashboard 的 SQL Editor 執行{" "}
+            <code className="font-mono text-indigo-300">
+              supabase/migrations/001_sleep_init.sql
+            </code>
+            ，並在 Vercel 加入 <code className="font-mono">SUPABASE_URL</code> 與{" "}
+            <code className="font-mono">SUPABASE_SECRET_KEY</code>。
+          </p>
+        )}
+
+        {authState?.authenticated && (
+          <button
+            onClick={handleLogout}
+            className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            登出 ({authState.user})
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,181 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { loadSleepLogs } from "@/lib/sleep-client";
+import { formatDurationLabel, formatTimeAMPM } from "@/lib/sleep-parser";
+import { getLocalDateString } from "@/lib/sleep-stats";
+import type { SleepLog } from "@/lib/types";
+
+function shiftMonth(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map((n) => parseInt(n, 10));
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export default function CalendarPage() {
+  const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [monthKey, setMonthKey] = useState(() => getLocalDateString().slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateString());
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await loadSleepLogs();
+      setLogs(res.logs);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const handler = () => refresh();
+    window.addEventListener("sleep:data_changed", handler);
+    return () => window.removeEventListener("sleep:data_changed", handler);
+  }, [refresh]);
+
+  const year = parseInt(monthKey.slice(0, 4), 10);
+  const month = parseInt(monthKey.slice(5, 7), 10);
+  const firstDayOfWeek = new Date(year, month - 1, 1).getDay();
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  const logByDate = new Map<string, SleepLog[]>();
+  for (const l of logs) {
+    if (l.deleted_at || l.month_key !== monthKey) continue;
+    const arr = logByDate.get(l.wake_date) || [];
+    arr.push(l);
+    logByDate.set(l.wake_date, arr);
+  }
+
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < firstDayOfWeek; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+  const selectedLogs = logs.filter(
+    (l) => !l.deleted_at && l.wake_date === selectedDate
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <button
+            onClick={() => setMonthKey((m) => shiftMonth(m, -1))}
+            className="p-1.5 rounded-lg hover:bg-[#1a2238] text-slate-300 cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <h1 className="text-base font-bold font-mono text-slate-100">
+            {monthKey} 睡眠月曆
+          </h1>
+          <button
+            onClick={() => setMonthKey((m) => shiftMonth(m, 1))}
+            className="p-1.5 rounded-lg hover:bg-[#1a2238] text-slate-300 cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-slate-500 font-semibold">
+          {["日", "一", "二", "三", "四", "五", "六"].map((w) => (
+            <div key={w} className="py-1">
+              {w}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5">
+          {cells.map((day, idx) => {
+            if (!day) return <div key={`empty_${idx}`} />;
+            const dateStr = `${monthKey}-${String(day).padStart(2, "0")}`;
+            const dayLogs = logByDate.get(dateStr) || [];
+            const mainLog =
+              dayLogs.find((x) => !x.is_nap) || dayLogs[0] || null;
+            const dur = mainLog?.duration_min ?? 0;
+
+            let tone = "bg-[#0b101d] border-[#232e48] text-slate-500";
+            if (mainLog) {
+              if (mainLog.status === "special") {
+                tone = "bg-purple-500/20 border-purple-400/40 text-purple-200";
+              } else if (dur >= 420) {
+                tone = "bg-teal-500/20 border-teal-400/40 text-teal-200";
+              } else if (dur >= 360) {
+                tone = "bg-indigo-500/20 border-indigo-400/40 text-indigo-200";
+              } else {
+                tone = "bg-amber-500/20 border-amber-400/40 text-amber-200";
+              }
+            }
+
+            const isSelected = selectedDate === dateStr;
+
+            return (
+              <button
+                key={dateStr}
+                onClick={() => setSelectedDate(dateStr)}
+                className={`rounded-xl border py-2 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${tone} ${
+                  isSelected ? "ring-2 ring-white/80 scale-[1.03]" : ""
+                }`}
+              >
+                <span className="text-xs font-mono font-bold">{day}</span>
+                <span className="text-[9px] font-mono mt-0.5 leading-none">
+                  {mainLog
+                    ? mainLog.status === "special"
+                      ? "特殊"
+                      : `${(dur / 60).toFixed(1)}h`
+                    : "·"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-center gap-4 pt-1 text-[11px] text-slate-400">
+          <span className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded bg-teal-400/70" /> ≥ 7h
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded bg-indigo-400/70" /> 6–7h
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded bg-amber-400/70" /> &lt; 6h
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded bg-purple-400/70" /> 特殊日
+          </span>
+        </div>
+      </div>
+
+      {/* 選定日期明細 */}
+      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2">
+        <div className="text-xs font-mono font-bold text-indigo-300">
+          {selectedDate} 紀錄明細
+        </div>
+        {selectedLogs.length === 0 ? (
+          <div className="text-xs text-slate-500">這天沒有記錄</div>
+        ) : (
+          selectedLogs.map((l) => (
+            <div
+              key={l.id}
+              className="bg-[#0b101d] border border-[#232e48] rounded-xl px-3 py-2 text-xs space-y-1"
+            >
+              {l.status === "special" ? (
+                <div className="text-purple-200">{l.note || "特殊紀錄"}</div>
+              ) : (
+                <div className="flex items-center justify-between font-mono">
+                  <span className="text-slate-200">
+                    {l.sleep_at ? formatTimeAMPM(l.sleep_at) : "--"} →{" "}
+                    {l.wake_at ? formatTimeAMPM(l.wake_at) : "--"}
+                  </span>
+                  <span className="text-teal-300 font-bold">
+                    {formatDurationLabel(l.duration_min ?? 0)}
+                  </span>
+                </div>
+              )}
+              {l.note && l.status !== "special" && (
+                <div className="text-slate-400">{l.note}</div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
