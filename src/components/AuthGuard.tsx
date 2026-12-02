@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Eye, EyeOff, Lock, Moon, Sparkles } from "lucide-react";
-import { fetchAuthState, type AuthState } from "@/lib/sleep-client";
+import { fetchAuthState, getAuthHint, type AuthState } from "@/lib/sleep-client";
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState | null>(null);
@@ -28,6 +28,10 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
+    const hint = getAuthHint();
+    if (hint) {
+      setState((prev) => prev ?? hint);
+    }
     refresh();
   }, []);
 

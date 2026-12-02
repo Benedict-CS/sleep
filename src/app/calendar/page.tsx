@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { loadSleepLogs, saveSleepLog } from "@/lib/sleep-client";
+import {
+  getInstantCachedLogs,
+  loadSleepLogs,
+  saveSleepLog,
+} from "@/lib/sleep-client";
 import { formatDurationLabel, formatTimeAMPM } from "@/lib/sleep-parser";
 import { buildEstimatedLogForDate, getLocalDateString } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
@@ -14,7 +18,7 @@ function shiftMonth(monthKey: string, delta: number): string {
 }
 
 export default function CalendarPage() {
-  const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
   const [previewMode, setPreviewMode] = useState(false);
   const [filling, setFilling] = useState(false);
   const [monthKey, setMonthKey] = useState(() => getLocalDateString().slice(0, 7));

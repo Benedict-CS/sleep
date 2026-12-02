@@ -6,7 +6,7 @@ import {
   SleepDurationSvgChart,
   SleepWindowSvgChart,
 } from "@/components/charts/SleepCharts";
-import { loadSleepLogs } from "@/lib/sleep-client";
+import { getInstantCachedLogs, loadSleepLogs } from "@/lib/sleep-client";
 import { formatDurationLabel } from "@/lib/sleep-parser";
 import {
   computeSleepStats,
@@ -17,7 +17,7 @@ import {
 import type { SleepLog } from "@/lib/types";
 
 export default function AnalyticsPage() {
-  const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
   const [selectedYear, setSelectedYear] = useState<string>(() =>
     String(new Date().getFullYear())
   );

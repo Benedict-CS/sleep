@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   deleteSleepLog,
+  getInstantCachedLogs,
   loadSleepLogs,
   saveSleepLog,
 } from "@/lib/sleep-client";
@@ -41,9 +42,9 @@ function shiftMonth(monthKey: string, delta: number): string {
 }
 
 export default function HomePage() {
-  const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
   const [previewMode, setPreviewMode] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => getInstantCachedLogs().length === 0);
   const [error, setError] = useState<string | null>(null);
   const [monthKey, setMonthKey] = useState(() => getLocalDateString().slice(0, 7));
   const [copied, setCopied] = useState(false);

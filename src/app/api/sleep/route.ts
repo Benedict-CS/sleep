@@ -4,7 +4,7 @@ import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdm
 import { getSeedSleepLogs } from "@/lib/sleep-seed";
 import type { SleepLog } from "@/lib/types";
 
-const PAGE_SIZE = 500;
+const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 200;
 const SELECT_COLUMNS =
   "id,wake_date,month_key,year,sleep_at,wake_at,duration_min,reported_duration_min,status,is_nap,note,created_at,updated_at,deleted_at";
@@ -30,21 +30,6 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const since = searchParams.get("since");
     const supabase = getSupabaseAdmin();
-
-    // 僅在全量讀取（無 since）時檢查是否需要首次自動匯入
-    if (!since) {
-      const { count: existingTotalCount, error: countErr } = await supabase
-        .from("sleep_logs")
-        .select("id", { count: "exact", head: true });
-
-      if (!countErr && existingTotalCount === 0) {
-        const seedLogs = getSeedSleepLogs();
-        for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
-          const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
-          await supabase.from("sleep_logs").upsert(chunk, { onConflict: "id" });
-        }
-      }
-    }
 
     const rows: SleepLog[] = [];
     let offset = 0;
@@ -73,6 +58,24 @@ export async function GET(req: Request) {
       }
 
       const page = (data || []) as SleepLog[];
+
+      // 僅在全量讀取且第 1 頁為空時，才檢查是否需要首次自動匯入種子
+      if (!since && offset === 0 && page.length === 0) {
+        const { count: existingTotalCount, error: countErr } = await supabase
+          .from("sleep_logs")
+          .select("id", { count: "exact", head: true });
+
+        if (!countErr && existingTotalCount === 0) {
+          const seedLogs = getSeedSleepLogs();
+          for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
+            const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
+            await supabase.from("sleep_logs").upsert(chunk, { onConflict: "id" });
+          }
+          // 重新拉取剛匯入的第一批資料
+          continue;
+        }
+      }
+
       rows.push(...page);
       if (page.length < PAGE_SIZE) break;
       offset += PAGE_SIZE;

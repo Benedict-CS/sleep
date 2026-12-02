@@ -1,8 +1,8 @@
-import { getSeedSleepLogs } from "./sleep-seed";
 import type { SleepLog } from "./types";
 
 const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v3";
 const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v2";
+const AUTH_HINT_KEY = "sleep_auth_ok_v1";
 
 export interface AuthState {
   authenticated: boolean;
@@ -22,6 +22,34 @@ export function notifySleepDataChanged() {
   }
 }
 
+export function getAuthHint(): AuthState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    if (localStorage.getItem(AUTH_HINT_KEY) === "1") {
+      return {
+        authenticated: true,
+        user: localStorage.getItem("sleep_auth_user_v1") || "Benedict",
+        authConfigured: true,
+        supabaseConfigured: true,
+      };
+    }
+  } catch {}
+  return null;
+}
+
+export function setAuthHint(auth: AuthState) {
+  if (typeof window === "undefined") return;
+  try {
+    if (auth.authenticated && auth.authConfigured) {
+      localStorage.setItem(AUTH_HINT_KEY, "1");
+      if (auth.user) localStorage.setItem("sleep_auth_user_v1", auth.user);
+    } else {
+      localStorage.removeItem(AUTH_HINT_KEY);
+      localStorage.removeItem("sleep_auth_user_v1");
+    }
+  } catch {}
+}
+
 export async function fetchAuthState(): Promise<AuthState> {
   const res = await fetch("/api/auth/me", {
     method: "GET",
@@ -36,10 +64,12 @@ export async function fetchAuthState(): Promise<AuthState> {
       supabaseConfigured: false,
     };
   }
-  return (await res.json()) as AuthState;
+  const data = (await res.json()) as AuthState;
+  setAuthHint(data);
+  return data;
 }
 
-function getPreviewLogs(): SleepLog[] {
+async function getPreviewLogs(): Promise<SleepLog[]> {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(PREVIEW_STORAGE_KEY);
@@ -47,10 +77,12 @@ function getPreviewLogs(): SleepLog[] {
       const parsed = JSON.parse(raw) as SleepLog[];
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
+    const { getSeedSleepLogs } = await import("./sleep-seed");
     const seeded = getSeedSleepLogs();
     localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(seeded));
     return seeded;
   } catch {
+    const { getSeedSleepLogs } = await import("./sleep-seed");
     return getSeedSleepLogs();
   }
 }
@@ -105,6 +137,20 @@ function sortActiveLogs(logs: SleepLog[]): SleepLog[] {
     .sort((a, b) => b.wake_date.localeCompare(a.wake_date) || a.id.localeCompare(b.id));
 }
 
+/**
+ * 同步讀取記憶體或本機快取，讓頁面與分頁切換在 0ms 即時渲染不閃爍
+ */
+export function getInstantCachedLogs(): SleepLog[] {
+  if (cachedLogs && cachedLogs.length > 0) return cachedLogs;
+  const disk = readCloudCache();
+  if (disk && disk.logs.length > 0) {
+    cachedLogs = disk.logs;
+    cachedMaxUpdatedAt = disk.maxUpdatedAt;
+    return disk.logs;
+  }
+  return [];
+}
+
 export async function loadSleepLogs(force = false): Promise<{
   logs: SleepLog[];
   previewMode: boolean;
@@ -114,7 +160,6 @@ export async function loadSleepLogs(force = false): Promise<{
     return { logs: cachedLogs, previewMode: false };
   }
 
-  // Read-through delta cache: only pull rows updated since last sync
   if (!cachedLogs) {
     const disk = readCloudCache();
     if (disk) {
@@ -134,7 +179,7 @@ export async function loadSleepLogs(force = false): Promise<{
   });
 
   if (res.status === 503) {
-    const logs = sortActiveLogs(getPreviewLogs());
+    const logs = sortActiveLogs(await getPreviewLogs());
     return { logs, previewMode: true };
   }
 
@@ -143,6 +188,7 @@ export async function loadSleepLogs(force = false): Promise<{
     cachedMaxUpdatedAt = null;
     try {
       localStorage.removeItem(CLOUD_CACHE_KEY);
+      localStorage.removeItem(AUTH_HINT_KEY);
     } catch {}
   }
 
@@ -181,7 +227,7 @@ export async function saveSleepLog(
   previewMode: boolean
 ): Promise<void> {
   if (previewMode) {
-    const existing = getPreviewLogs();
+    const existing = await getPreviewLogs();
     const idx = existing.findIndex((x) => x.id === log.id);
     const updated = { ...log, updated_at: new Date().toISOString(), deleted_at: null };
     if (idx >= 0) existing[idx] = updated;
@@ -211,7 +257,7 @@ export async function bulkImportSleepLogs(
   if (logs.length === 0) return 0;
 
   if (previewMode) {
-    const existing = getPreviewLogs();
+    const existing = await getPreviewLogs();
     const map = new Map(existing.map((l) => [l.id, l]));
     for (const l of logs) {
       map.set(l.id, { ...l, updated_at: new Date().toISOString(), deleted_at: null });
@@ -240,7 +286,7 @@ export async function deleteSleepLog(
   previewMode: boolean
 ): Promise<void> {
   if (previewMode) {
-    const existing = getPreviewLogs().filter((x) => x.id !== id);
+    const existing = (await getPreviewLogs()).filter((x) => x.id !== id);
     savePreviewLogs(existing);
     notifySleepDataChanged();
     return;

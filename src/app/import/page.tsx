@@ -13,6 +13,7 @@ import {
 import {
   bulkImportSleepLogs,
   fetchAuthState,
+  getInstantCachedLogs,
   loadSleepLogs,
   type AuthState,
 } from "@/lib/sleep-client";
@@ -21,11 +22,10 @@ import {
   formatDurationLabel,
   parseSleepText,
 } from "@/lib/sleep-parser";
-import { SLEEP_ALL_SEED_RAW } from "@/lib/sleep-seed";
 import type { SleepLog } from "@/lib/types";
 
 export default function ImportPage() {
-  const [logs, setLogs] = useState<SleepLog[]>([]);
+  const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
   const [previewMode, setPreviewMode] = useState(false);
   const [authState, setAuthState] = useState<AuthState | null>(null);
   const [rawText, setRawText] = useState("");
@@ -95,6 +95,10 @@ export default function ImportPage() {
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    try {
+      localStorage.removeItem("sleep_auth_ok_v1");
+      localStorage.removeItem("sleep_auth_user_v1");
+    } catch {}
     window.location.reload();
   }
 
@@ -124,7 +128,10 @@ export default function ImportPage() {
           />
           <button
             type="button"
-            onClick={() => setRawText(SLEEP_ALL_SEED_RAW)}
+            onClick={async () => {
+              const { SLEEP_ALL_SEED_RAW } = await import("@/lib/sleep-seed");
+              setRawText(SLEEP_ALL_SEED_RAW);
+            }}
             className="flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
