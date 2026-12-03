@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     const user = getCanonicalUsername();
     const token = signSessionToken(user, remember);
     const res = NextResponse.json(
-      { success: true, user },
+      { success: true, user, remember },
       { headers: { "Cache-Control": "no-store" } }
     );
 

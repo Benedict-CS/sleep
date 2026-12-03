@@ -143,6 +143,21 @@ assert.deepEqual(
   ["2026-12-31", "2027-01-01"]
 );
 
+// 9. Reject impossible calendar dates (02/30, 04/31, non-leap 2025/02/29) into unparsed
+const invalidDateSample = `2025
+02/28 01:00a.m. 08:00a.m. 7hrs00mins
+02/29 01:00a.m. 08:00a.m. 7hrs00mins
+02/30 01:00a.m. 08:00a.m. 7hrs00mins
+04/31 01:00a.m. 08:00a.m. 7hrs00mins
+2024/02/29 01:00a.m. 08:00a.m. 7hrs00mins`;
+const invalidDateRes = parseSleepText(invalidDateSample, 2025);
+assert.equal(invalidDateRes.unparsed.length, 3);
+assert.equal(invalidDateRes.logs.length, 2);
+assert.deepEqual(
+  invalidDateRes.logs.map((l) => l.wake_date),
+  ["2025-02-28", "2024-02-29"]
+);
+
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
 );

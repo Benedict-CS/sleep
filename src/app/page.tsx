@@ -60,6 +60,7 @@ export default function HomePage() {
   const [formIsNap, setFormIsNap] = useState(false);
   const [formNote, setFormNote] = useState("");
   const [quickLine, setQuickLine] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const refresh = useCallback(async (force = false) => {
     try {
@@ -83,9 +84,12 @@ export default function HomePage() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (showForm) return;
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
       ) {
         return;
       }
@@ -94,7 +98,7 @@ export default function HomePage() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [showForm]);
 
   const inProgressLog = logs.find(
     (l) => !l.deleted_at && l.status === "in_progress"
@@ -114,6 +118,7 @@ export default function HomePage() {
     setFormIsNap(false);
     setFormNote("");
     setQuickLine("");
+    setFormError(null);
     setShowForm(true);
   }
 
@@ -132,6 +137,7 @@ export default function HomePage() {
     setFormIsNap(Boolean(log.is_nap));
     setFormNote(log.note || "");
     setQuickLine("");
+    setFormError(null);
     setShowForm(true);
   }
 
@@ -207,7 +213,13 @@ export default function HomePage() {
           l.status !== "in_progress" &&
           l.wake_date === today
       );
-      const targetId = existingMain?.id || `sleep_${today}`;
+      const canonicalId = `sleep_${today}`;
+      const canAdoptCanonical =
+        !existingMain &&
+        !logs.some(
+          (l) => !l.deleted_at && l.id === canonicalId && l.id !== liveLog.id
+        );
+      const targetId = canAdoptCanonical ? canonicalId : liveLog.id;
       const completed: SleepLog = {
         ...liveLog,
         id: targetId,
@@ -234,29 +246,71 @@ export default function HomePage() {
 
   async function handleSaveForm(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const isSpecial = formStatus === "special";
+      const effectiveIsNap = isSpecial ? false : formIsNap;
       const dur = isSpecial ? null : calcDurationMinutes(formSleepAt, formWakeAt);
-      const existingMain =
-        !editingId && !formIsNap
-          ? logs.find(
+
+      let targetId = editingId;
+      let createdAt = nowIso;
+      let idToDeleteAfterSave: string | null = null;
+
+      if (editingId) {
+        const originalLog = logs.find((l) => l.id === editingId);
+        if (originalLog) {
+          createdAt = originalLog.created_at || nowIso;
+          const oldCanonicalId = `sleep_${originalLog.wake_date}`;
+          if (
+            originalLog.wake_date !== formDate &&
+            editingId === oldCanonicalId &&
+            !effectiveIsNap
+          ) {
+            const newCanonicalId = `sleep_${formDate}`;
+            const conflict = logs.find(
               (l) =>
-                !l.deleted_at &&
-                !l.is_nap &&
-                l.status !== "in_progress" &&
-                l.wake_date === formDate
-            )
-          : undefined;
-      const id =
-        editingId ||
-        (formIsNap
-          ? `sleep_${formDate}_nap_${Date.now()}`
-          : existingMain?.id || `sleep_${formDate}`);
+                !l.deleted_at && l.id === newCanonicalId && l.id !== editingId
+            );
+            if (conflict) {
+              setFormError(
+                `${formDate} 已有主要睡眠紀錄，無法直接改期覆蓋；請先刪除該日紀錄或改用新增。`
+              );
+              return;
+            }
+            targetId = newCanonicalId;
+            idToDeleteAfterSave = editingId;
+          }
+        }
+      } else if (effectiveIsNap) {
+        targetId = `sleep_${formDate}_nap_${Date.now()}`;
+      } else {
+        const existingMain = logs.find(
+          (l) =>
+            !l.deleted_at &&
+            !l.is_nap &&
+            l.status !== "in_progress" &&
+            l.wake_date === formDate
+        );
+        if (existingMain && existingMain.status === "estimated") {
+          targetId = existingMain.id;
+          createdAt = existingMain.created_at || nowIso;
+        } else {
+          const canonicalId = `sleep_${formDate}`;
+          const canonicalTaken = logs.some(
+            (l) => !l.deleted_at && l.id === canonicalId
+          );
+          if (!existingMain && !canonicalTaken) {
+            targetId = canonicalId;
+          } else {
+            targetId = `sleep_${formDate}_${Date.now()}`;
+          }
+        }
+      }
 
       const log: SleepLog = {
-        id,
+        id: targetId!,
         wake_date: formDate,
         month_key: formDate.slice(0, 7),
         year: parseInt(formDate.slice(0, 4), 10),
@@ -268,17 +322,20 @@ export default function HomePage() {
           : formStatus === "estimated"
           ? "estimated"
           : "normal",
-        is_nap: formIsNap,
+        is_nap: effectiveIsNap,
         note: formNote.trim() || null,
-        created_at: existingMain?.created_at || nowIso,
+        created_at: createdAt,
         updated_at: nowIso,
       };
       await saveSleepLog(log, previewMode);
+      if (idToDeleteAfterSave && idToDeleteAfterSave !== targetId) {
+        await deleteSleepLog(idToDeleteAfterSave, previewMode);
+      }
       setShowForm(false);
       setMonthKey(formDate.slice(0, 7));
       await refresh(true);
     } catch (err: any) {
-      setError(err?.message || "儲存失敗");
+      setFormError(err?.message || "儲存失敗");
     } finally {
       setSaving(false);
     }
@@ -307,6 +364,18 @@ export default function HomePage() {
     formStatus === "normal" || formStatus === "estimated"
       ? calcDurationMinutes(formSleepAt, formWakeAt)
       : 0;
+
+  const existingMainOnFormDate =
+    !editingId && !(formStatus === "special" ? false : formIsNap)
+      ? logs.find(
+          (l) =>
+            !l.deleted_at &&
+            !l.is_nap &&
+            l.status !== "in_progress" &&
+            l.status !== "estimated" &&
+            l.wake_date === formDate
+        )
+      : undefined;
 
   return (
     <div className="space-y-4">
@@ -712,6 +781,18 @@ export default function HomePage() {
                 className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100"
               />
             </div>
+
+            {existingMainOnFormDate && (
+              <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+                提醒：{formDate} 已有主要紀錄，儲存將新增為獨立紀錄（不會覆蓋原紀錄）。
+              </div>
+            )}
+
+            {formError && (
+              <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+                {formError}
+              </div>
+            )}
 
             <div className="flex gap-2 pt-1">
               <button

@@ -2,7 +2,12 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Eye, EyeOff, Lock, Moon, Sparkles } from "lucide-react";
-import { fetchAuthState, getAuthHint, type AuthState } from "@/lib/sleep-client";
+import {
+  fetchAuthState,
+  getAuthHint,
+  setAuthHint,
+  type AuthState,
+} from "@/lib/sleep-client";
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState | null>(null);
@@ -13,17 +18,27 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function refresh() {
+  async function refresh(rememberPref?: boolean) {
     try {
-      const s = await fetchAuthState();
+      const s = await fetchAuthState(rememberPref);
       setState(s);
+      setError(null);
     } catch {
-      setState({
-        authenticated: false,
-        user: null,
-        authConfigured: false,
-        supabaseConfigured: false,
-      });
+      const hint = getAuthHint();
+      if (hint) {
+        setState(hint);
+      } else {
+        setState(
+          (prev) =>
+            prev ?? {
+              authenticated: false,
+              user: null,
+              authConfigured: true,
+              supabaseConfigured: true,
+            }
+        );
+        setError((prev) => prev ?? "目前無法連線至伺服器，請連線後再試");
+      }
     }
   }
 
@@ -50,7 +65,18 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       if (!res.ok) {
         setError(data?.error || "登入失敗");
       } else {
-        await refresh();
+        const remembered =
+          typeof data?.remember === "boolean" ? data.remember : remember;
+        setAuthHint(
+          {
+            authenticated: true,
+            user: data?.user || username.trim() || "Benedict",
+            authConfigured: true,
+            supabaseConfigured: true,
+          },
+          remembered
+        );
+        await refresh(remembered);
       }
     } catch {
       setError("網路連線異常，請重試");

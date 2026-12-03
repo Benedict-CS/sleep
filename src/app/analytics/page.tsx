@@ -194,16 +194,22 @@ export default function AnalyticsPage() {
                     </td>
                     <td className="py-2 px-2 text-slate-400">{row.stats.count}</td>
                     <td className="py-2 px-2 text-slate-300">
-                      {offsetMinutesToTime(row.stats.avgSleepOffsetMin)}
+                      {row.stats.count > 0
+                        ? offsetMinutesToTime(row.stats.avgSleepOffsetMin)
+                        : "—"}
                     </td>
                     <td className="py-2 px-2 text-slate-300">
-                      {offsetMinutesToTime(row.stats.avgWakeMin)}
+                      {row.stats.count > 0
+                        ? offsetMinutesToTime(row.stats.avgWakeMin)
+                        : "—"}
                     </td>
                     <td className="py-2 px-2 text-teal-300">
-                      {formatDurationLabel(row.stats.avgDurationMin)}
+                      {row.stats.count > 0
+                        ? formatDurationLabel(row.stats.avgDurationMin)
+                        : "—"}
                     </td>
                     <td className="py-2 pl-2 text-right text-slate-200">
-                      {row.stats.goalMetPct}%
+                      {row.stats.count > 0 ? `${row.stats.goalMetPct}%` : "—"}
                     </td>
                   </tr>
                 ))}

@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import {
   bulkImportSleepLogs,
+  clearAuthHint,
+  clearSleepClientCache,
   fetchAuthState,
   getInstantCachedLogs,
   loadSleepLogs,
@@ -31,7 +33,10 @@ export default function ImportPage() {
   const [rawText, setRawText] = useState("");
   const [defaultYear, setDefaultYear] = useState("2026");
   const [importing, setImporting] = useState(false);
-  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [importMsg, setImportMsg] = useState<{
+    text: string;
+    isError: boolean;
+  } | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -48,6 +53,9 @@ export default function ImportPage() {
 
   useEffect(() => {
     refresh();
+    const handler = () => refresh();
+    window.addEventListener("sleep:data_changed", handler);
+    return () => window.removeEventListener("sleep:data_changed", handler);
   }, [refresh]);
 
   const parsed = rawText.trim()
@@ -63,10 +71,18 @@ export default function ImportPage() {
     setImportMsg(null);
     try {
       const count = await bulkImportSleepLogs(parsed.logs, previewMode);
-      setImportMsg(`成功匯入 ${count} 筆紀錄${previewMode ? "（預覽本機暫存）" : "至雲端資料庫"}！`);
+      setImportMsg({
+        text: `成功匯入 ${count} 筆紀錄${
+          previewMode ? "（預覽本機暫存）" : "至雲端資料庫"
+        }！`,
+        isError: false,
+      });
       await refresh();
     } catch (err: any) {
-      setImportMsg(`匯入失敗：${err?.message || "未知錯誤"}`);
+      setImportMsg({
+        text: `匯入失敗：${err?.message || "未知錯誤"}`,
+        isError: true,
+      });
     } finally {
       setImporting(false);
     }
@@ -94,12 +110,13 @@ export default function ImportPage() {
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
     try {
-      localStorage.removeItem("sleep_auth_ok_v1");
-      localStorage.removeItem("sleep_auth_user_v1");
-    } catch {}
-    window.location.reload();
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } finally {
+      clearSleepClientCache();
+      clearAuthHint();
+      window.location.reload();
+    }
   }
 
   return (
@@ -190,8 +207,14 @@ export default function ImportPage() {
         )}
 
         {importMsg && (
-          <div className="text-xs text-teal-300 bg-teal-500/10 border border-teal-500/30 rounded-xl px-3 py-2">
-            {importMsg}
+          <div
+            className={
+              importMsg.isError
+                ? "text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2"
+                : "text-xs text-teal-300 bg-teal-500/10 border border-teal-500/30 rounded-xl px-3 py-2"
+            }
+          >
+            {importMsg.text}
           </div>
         )}
       </div>

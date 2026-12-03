@@ -231,12 +231,26 @@ export function parseSleepText(
       continue;
     }
 
-    if (explicitYear !== null) {
-      currentYear = explicitYear;
-    } else if (prevMonth !== null && prevMonth >= 11 && month <= 2) {
-      currentYear += 1;
+    const candidateYear =
+      explicitYear !== null
+        ? explicitYear
+        : prevMonth !== null && prevMonth >= 11 && month <= 2
+        ? currentYear + 1
+        : currentYear;
+    const checkDate = new Date(candidateYear, month - 1, day);
+    if (
+      checkDate.getFullYear() !== candidateYear ||
+      checkDate.getMonth() !== month - 1 ||
+      checkDate.getDate() !== day
+    ) {
+      const bad: ParsedSleepLine = { lineNumber, raw, kind: "comment", note: clean };
+      parsedLines.push(bad);
+      unparsed.push(bad);
+      continue;
     }
-    const rowYear = explicitYear ?? currentYear;
+
+    currentYear = candidateYear;
+    const rowYear = candidateYear;
     prevMonth = month;
 
     const wakeDate = `${rowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;

@@ -3,12 +3,12 @@ import type { SleepLog, SleepStatsSummary } from "./types";
 
 /**
  * Convert bedtime HH:MM into offset minutes relative to midnight (00:00).
- * Times >= 18:00 are treated as previous-evening negative offsets (e.g., 23:30 => -30).
- * Times < 18:00 are positive offsets (e.g., 01:30 => +90).
+ * Times >= 15:00 are treated as previous-evening negative offsets (e.g., 23:30 => -30).
+ * Times < 15:00 are positive offsets (e.g., 01:30 => +90).
  */
 export function bedtimeToOffsetMinutes(hhmm: string): number {
   const m = timeToMinutes(hhmm);
-  return m >= 18 * 60 ? m - 1440 : m;
+  return m >= 15 * 60 ? m - 1440 : m;
 }
 
 /**

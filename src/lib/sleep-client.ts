@@ -3,6 +3,7 @@ import type { SleepLog } from "./types";
 const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v3";
 const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v2";
 const AUTH_HINT_KEY = "sleep_auth_ok_v1";
+const AUTH_USER_KEY = "sleep_auth_user_v1";
 
 export interface AuthState {
   authenticated: boolean;
@@ -14,11 +15,41 @@ export interface AuthState {
 let cachedLogs: SleepLog[] | null = null;
 let cachedMaxUpdatedAt: string | null = null;
 let cachedAt = 0;
+let mutationEpoch = 0;
+let latestLoadSeq = 0;
+let inFlightLoad: Promise<{ logs: SleepLog[]; previewMode: boolean }> | null = null;
+let inFlightEpoch = -1;
 
 export function notifySleepDataChanged() {
   cachedAt = 0;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("sleep:data_changed"));
+  }
+}
+
+export function clearAuthHint() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(AUTH_HINT_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+  } catch {}
+  try {
+    sessionStorage.removeItem(AUTH_HINT_KEY);
+    sessionStorage.removeItem(AUTH_USER_KEY);
+  } catch {}
+}
+
+export function clearSleepClientCache() {
+  mutationEpoch++;
+  latestLoadSeq++;
+  inFlightLoad = null;
+  cachedLogs = null;
+  cachedMaxUpdatedAt = null;
+  cachedAt = 0;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(CLOUD_CACHE_KEY);
+    } catch {}
   }
 }
 
@@ -28,7 +59,17 @@ export function getAuthHint(): AuthState | null {
     if (localStorage.getItem(AUTH_HINT_KEY) === "1") {
       return {
         authenticated: true,
-        user: localStorage.getItem("sleep_auth_user_v1") || "Benedict",
+        user: localStorage.getItem(AUTH_USER_KEY) || "Benedict",
+        authConfigured: true,
+        supabaseConfigured: true,
+      };
+    }
+  } catch {}
+  try {
+    if (sessionStorage.getItem(AUTH_HINT_KEY) === "1") {
+      return {
+        authenticated: true,
+        user: sessionStorage.getItem(AUTH_USER_KEY) || "Benedict",
         authConfigured: true,
         supabaseConfigured: true,
       };
@@ -37,35 +78,58 @@ export function getAuthHint(): AuthState | null {
   return null;
 }
 
-export function setAuthHint(auth: AuthState) {
+export function setAuthHint(auth: AuthState, remember?: boolean) {
   if (typeof window === "undefined") return;
-  try {
-    if (auth.authenticated && auth.authConfigured) {
-      localStorage.setItem(AUTH_HINT_KEY, "1");
-      if (auth.user) localStorage.setItem("sleep_auth_user_v1", auth.user);
-    } else {
+  if (!auth.authenticated || !auth.authConfigured) {
+    clearAuthHint();
+    return;
+  }
+
+  let useSessionStorage = false;
+  if (remember === false) {
+    useSessionStorage = true;
+  } else if (remember === true) {
+    useSessionStorage = false;
+  } else {
+    try {
+      const hasSession = sessionStorage.getItem(AUTH_HINT_KEY) === "1";
+      const hasLocal = localStorage.getItem(AUTH_HINT_KEY) === "1";
+      useSessionStorage = hasSession && !hasLocal;
+    } catch {}
+  }
+
+  if (useSessionStorage) {
+    try {
+      sessionStorage.setItem(AUTH_HINT_KEY, "1");
+      if (auth.user) sessionStorage.setItem(AUTH_USER_KEY, auth.user);
+    } catch {}
+    try {
       localStorage.removeItem(AUTH_HINT_KEY);
-      localStorage.removeItem("sleep_auth_user_v1");
-    }
-  } catch {}
+      localStorage.removeItem(AUTH_USER_KEY);
+    } catch {}
+  } else {
+    try {
+      localStorage.setItem(AUTH_HINT_KEY, "1");
+      if (auth.user) localStorage.setItem(AUTH_USER_KEY, auth.user);
+    } catch {}
+    try {
+      sessionStorage.removeItem(AUTH_HINT_KEY);
+      sessionStorage.removeItem(AUTH_USER_KEY);
+    } catch {}
+  }
 }
 
-export async function fetchAuthState(): Promise<AuthState> {
+export async function fetchAuthState(remember?: boolean): Promise<AuthState> {
   const res = await fetch("/api/auth/me", {
     method: "GET",
     credentials: "include",
     cache: "no-store",
   });
   if (!res.ok) {
-    return {
-      authenticated: false,
-      user: null,
-      authConfigured: false,
-      supabaseConfigured: false,
-    };
+    throw new Error(`驗證狀態取得失敗 (HTTP ${res.status})`);
   }
   const data = (await res.json()) as AuthState;
-  setAuthHint(data);
+  setAuthHint(data, remember);
   return data;
 }
 
@@ -151,7 +215,10 @@ export function getInstantCachedLogs(): SleepLog[] {
   return [];
 }
 
-export async function loadSleepLogs(force = false): Promise<{
+export async function loadSleepLogs(
+  force = false,
+  _retryDepth = 0
+): Promise<{
   logs: SleepLog[];
   previewMode: boolean;
 }> {
@@ -160,66 +227,105 @@ export async function loadSleepLogs(force = false): Promise<{
     return { logs: cachedLogs, previewMode: false };
   }
 
-  if (!cachedLogs) {
-    const disk = readCloudCache();
-    if (disk) {
-      cachedLogs = disk.logs;
-      cachedMaxUpdatedAt = disk.maxUpdatedAt;
-    }
+  if (!force && inFlightLoad && inFlightEpoch === mutationEpoch) {
+    return inFlightLoad;
   }
 
-  const qs = cachedMaxUpdatedAt
-    ? `?since=${encodeURIComponent(cachedMaxUpdatedAt)}`
-    : "";
+  const seq = ++latestLoadSeq;
+  const startEpoch = mutationEpoch;
+  let task: Promise<{ logs: SleepLog[]; previewMode: boolean }> | null = null;
 
-  const res = await fetch(`/api/sleep${qs}`, {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-  });
-
-  if (res.status === 503) {
-    const logs = sortActiveLogs(await getPreviewLogs());
-    return { logs, previewMode: true };
-  }
-
-  if (res.status === 401) {
-    cachedLogs = null;
-    cachedMaxUpdatedAt = null;
-    try {
-      localStorage.removeItem(CLOUD_CACHE_KEY);
-      localStorage.removeItem(AUTH_HINT_KEY);
-    } catch {}
-  }
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.error || `讀取失敗 (HTTP ${res.status})`);
-  }
-
-  const incoming = (data?.logs || []) as SleepLog[];
-
-  let merged: SleepLog[];
-  if (data?.delta && cachedLogs) {
-    const map = new Map(cachedLogs.map((l) => [l.id, l]));
-    for (const row of incoming) {
-      if (row.deleted_at) {
-        map.delete(row.id);
-      } else {
-        map.set(row.id, row);
+  task = (async (): Promise<{ logs: SleepLog[]; previewMode: boolean }> => {
+    if (!cachedLogs) {
+      const disk = readCloudCache();
+      if (disk) {
+        cachedLogs = disk.logs;
+        cachedMaxUpdatedAt = disk.maxUpdatedAt;
       }
     }
-    merged = sortActiveLogs(Array.from(map.values()));
-    cachedMaxUpdatedAt = computeMaxUpdatedAt(incoming, cachedMaxUpdatedAt);
-  } else {
-    merged = sortActiveLogs(incoming);
-    cachedMaxUpdatedAt = computeMaxUpdatedAt(incoming);
-  }
 
-  cachedLogs = merged;
-  cachedAt = now;
-  writeCloudCache(merged, cachedMaxUpdatedAt);
-  return { logs: merged, previewMode: false };
+    const qs = cachedMaxUpdatedAt
+      ? `?since=${encodeURIComponent(cachedMaxUpdatedAt)}`
+      : "";
+
+    const res = await fetch(`/api/sleep${qs}`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    });
+
+    if (seq !== latestLoadSeq || startEpoch !== mutationEpoch) {
+      if (inFlightLoad && inFlightLoad !== task) {
+        return inFlightLoad;
+      }
+      if (inFlightLoad === task && _retryDepth < 3) {
+        inFlightLoad = null;
+        return loadSleepLogs(true, _retryDepth + 1);
+      }
+      return { logs: sortActiveLogs(cachedLogs ?? []), previewMode: false };
+    }
+
+    if (res.status === 503) {
+      const logs = sortActiveLogs(await getPreviewLogs());
+      return { logs, previewMode: true };
+    }
+
+    if (res.status === 401) {
+      clearSleepClientCache();
+      clearAuthHint();
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || `讀取失敗 (HTTP ${res.status})`);
+    }
+
+    if (seq !== latestLoadSeq || startEpoch !== mutationEpoch) {
+      if (inFlightLoad && inFlightLoad !== task) {
+        return inFlightLoad;
+      }
+      if (inFlightLoad === task && _retryDepth < 3) {
+        inFlightLoad = null;
+        return loadSleepLogs(true, _retryDepth + 1);
+      }
+      return { logs: sortActiveLogs(cachedLogs ?? []), previewMode: false };
+    }
+
+    const incoming = (data?.logs || []) as SleepLog[];
+
+    let merged: SleepLog[];
+    if (data?.delta && cachedLogs) {
+      const map = new Map(cachedLogs.map((l) => [l.id, l]));
+      for (const row of incoming) {
+        if (row.deleted_at) {
+          map.delete(row.id);
+        } else {
+          map.set(row.id, row);
+        }
+      }
+      merged = sortActiveLogs(Array.from(map.values()));
+      cachedMaxUpdatedAt = computeMaxUpdatedAt(incoming, cachedMaxUpdatedAt);
+    } else {
+      merged = sortActiveLogs(incoming);
+      cachedMaxUpdatedAt = computeMaxUpdatedAt(incoming);
+    }
+
+    cachedLogs = merged;
+    cachedAt = Date.now();
+    writeCloudCache(merged, cachedMaxUpdatedAt);
+    return { logs: merged, previewMode: false };
+  })();
+
+  inFlightLoad = task;
+  inFlightEpoch = startEpoch;
+  const currentTask = task;
+  currentTask.finally(() => {
+    if (inFlightLoad === currentTask) {
+      inFlightLoad = null;
+    }
+  });
+
+  return currentTask;
 }
 
 export async function saveSleepLog(
@@ -246,6 +352,15 @@ export async function saveSleepLog(
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || `儲存失敗 (HTTP ${res.status})`);
+  }
+
+  mutationEpoch++;
+  const savedLog: SleepLog = { ...(data?.log || log), deleted_at: null };
+  if (cachedLogs !== null) {
+    const map = new Map(cachedLogs.map((l) => [l.id, l]));
+    map.set(savedLog.id, savedLog);
+    cachedLogs = sortActiveLogs(Array.from(map.values()));
+    writeCloudCache(cachedLogs, cachedMaxUpdatedAt);
   }
   notifySleepDataChanged();
 }
@@ -277,6 +392,16 @@ export async function bulkImportSleepLogs(
   if (!res.ok) {
     throw new Error(data?.error || `批次匯入失敗 (HTTP ${res.status})`);
   }
+
+  mutationEpoch++;
+  if (cachedLogs !== null) {
+    const map = new Map(cachedLogs.map((l) => [l.id, l]));
+    for (const l of logs) {
+      map.set(l.id, { ...l, deleted_at: null });
+    }
+    cachedLogs = sortActiveLogs(Array.from(map.values()));
+    writeCloudCache(cachedLogs, cachedMaxUpdatedAt);
+  }
   notifySleepDataChanged();
   return data?.count ?? logs.length;
 }
@@ -301,6 +426,12 @@ export async function deleteSleepLog(
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || `刪除失敗 (HTTP ${res.status})`);
+  }
+
+  mutationEpoch++;
+  if (cachedLogs !== null) {
+    cachedLogs = sortActiveLogs(cachedLogs.filter((x) => x.id !== id));
+    writeCloudCache(cachedLogs, cachedMaxUpdatedAt);
   }
   notifySleepDataChanged();
 }

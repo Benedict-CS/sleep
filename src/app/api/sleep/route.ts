@@ -33,6 +33,7 @@ export async function GET(req: Request) {
 
     const rows: SleepLog[] = [];
     let offset = 0;
+    let seedAttempted = false;
 
     while (true) {
       let query = supabase
@@ -60,18 +61,34 @@ export async function GET(req: Request) {
       const page = (data || []) as SleepLog[];
 
       // 僅在全量讀取且第 1 頁為空時，才檢查是否需要首次自動匯入種子
-      if (!since && offset === 0 && page.length === 0) {
+      if (!since && offset === 0 && page.length === 0 && !seedAttempted) {
         const { count: existingTotalCount, error: countErr } = await supabase
           .from("sleep_logs")
           .select("id", { count: "exact", head: true });
 
-        if (!countErr && existingTotalCount === 0) {
+        if (countErr) {
+          return NextResponse.json(
+            { error: `檢查 sleep_logs 數量失敗: ${countErr.message}` },
+            { status: 500, headers: { "Cache-Control": "no-store" } }
+          );
+        }
+
+        if (typeof existingTotalCount === "number" && existingTotalCount === 0) {
           const seedLogs = getSeedSleepLogs();
           for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
             const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
-            await supabase.from("sleep_logs").upsert(chunk, { onConflict: "id" });
+            const { error: seedErr } = await supabase
+              .from("sleep_logs")
+              .upsert(chunk, { onConflict: "id" });
+            if (seedErr) {
+              return NextResponse.json(
+                { error: `自動匯入種子資料失敗: ${seedErr.message}` },
+                { status: 500, headers: { "Cache-Control": "no-store" } }
+              );
+            }
           }
-          // 重新拉取剛匯入的第一批資料
+          // 重新拉取剛匯入的第一批資料（僅重試一次避免異常無限迴圈）
+          seedAttempted = true;
           continue;
         }
       }
@@ -114,7 +131,13 @@ export async function POST(req: Request) {
 
     if (action === "upsert") {
       const log = body?.log as SleepLog | undefined;
-      if (!log || !log.id || !log.wake_date) {
+      if (
+        !log ||
+        typeof log.id !== "string" ||
+        !log.id ||
+        typeof log.wake_date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(log.wake_date)
+      ) {
         return NextResponse.json({ error: "無效的睡眠紀錄資料" }, { status: 400 });
       }
       const payload = {
@@ -141,6 +164,20 @@ export async function POST(req: Request) {
       const logs = Array.isArray(body?.logs) ? (body.logs as SleepLog[]) : [];
       if (logs.length === 0) {
         return NextResponse.json({ success: true, count: 0 });
+      }
+
+      for (const l of logs) {
+        if (
+          !l?.id ||
+          typeof l.id !== "string" ||
+          typeof l?.wake_date !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(l.wake_date)
+        ) {
+          return NextResponse.json(
+            { error: "包含無效的睡眠紀錄資料 (缺少 id 或 wake_date 格式錯誤)" },
+            { status: 400 }
+          );
+        }
       }
 
       for (let i = 0; i < logs.length; i += CHUNK_SIZE) {

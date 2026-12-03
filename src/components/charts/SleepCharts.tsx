@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { formatDurationLabel, timeToMinutes } from "@/lib/sleep-parser";
-import { bedtimeToOffsetMinutes } from "@/lib/sleep-stats";
+import {
+  calcDurationMinutes,
+  formatDurationLabel,
+  timeToMinutes,
+} from "@/lib/sleep-parser";
 import type { PeriodStatsRow } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
 
@@ -43,17 +46,25 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  // Dynamic Y bounds (clamped nicely around user's range)
+  // Dynamic Y bounds (derived from wake_at and duration so sOff < wOff always holds)
+  const items = valid.map((l) => {
+    const wOff = timeToMinutes(l.wake_at!);
+    const dur =
+      typeof l.duration_min === "number"
+        ? l.duration_min
+        : calcDurationMinutes(l.sleep_at!, l.wake_at!);
+    const sOff = wOff - dur;
+    return { log: l, sOff, wOff: Math.max(sOff + 15, wOff) };
+  });
+
   let minOffset = -60; // 23:00
   let maxWake = 720; // 12:00
-  for (const l of valid) {
-    const s = bedtimeToOffsetMinutes(l.sleep_at!);
-    const w = timeToMinutes(l.wake_at!);
-    if (s < minOffset) minOffset = Math.floor(s / 60) * 60;
-    if (w > maxWake) maxWake = Math.ceil(w / 60) * 60;
+  for (const item of items) {
+    if (item.sOff < minOffset) minOffset = Math.floor(item.sOff / 60) * 60;
+    if (item.wOff > maxWake) maxWake = Math.ceil(item.wOff / 60) * 60;
   }
-  minOffset = Math.max(-360, minOffset);
-  maxWake = Math.min(900, Math.max(maxWake, 660));
+  minOffset = Math.max(-720, minOffset);
+  maxWake = Math.max(maxWake, 660);
   const span = Math.max(120, maxWake - minOffset);
 
   const yForOffset = (off: number) =>
@@ -129,11 +140,11 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
           );
         })}
 
-        {valid.map((l, idx) => {
-          const sOff = bedtimeToOffsetMinutes(l.sleep_at!);
-          const wOff = timeToMinutes(l.wake_at!);
-          const y1 = yForOffset(sOff);
-          const y2 = yForOffset(Math.max(sOff + 15, wOff));
+        {items.map(({ log: l, sOff, wOff }, idx) => {
+          const rawY1 = yForOffset(sOff);
+          const rawY2 = yForOffset(wOff);
+          const y1 = Math.max(padTop, Math.min(padTop + plotH - 4, rawY1));
+          const y2 = Math.max(y1 + 4, Math.min(padTop + plotH, rawY2));
           const x = padLeft + idx * stepW + (stepW - barW) / 2;
           const dur = l.duration_min ?? 0;
           const isEstimated = l.status === "estimated";
@@ -233,12 +244,23 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const minMin = 240; // 4h
-  const maxMin = 600; // 10h
+  let minMin = 240; // 4h default floor, expands downward for <4h sleeps
+  let maxMin = 600; // 10h default ceiling, expands upward for >10h sleeps
+  for (const l of valid) {
+    const d = l.duration_min ?? 0;
+    if (d < minMin) minMin = Math.max(0, Math.floor(d / 60) * 60);
+    if (d > maxMin) maxMin = Math.ceil(d / 60) * 60;
+  }
+  const spanMin = Math.max(60, maxMin - minMin);
   const yForMin = (m: number) => {
     const clamped = Math.max(minMin, Math.min(maxMin, m));
-    return padTop + ((maxMin - clamped) / (maxMin - minMin)) * plotH;
+    return padTop + ((maxMin - clamped) / spanMin) * plotH;
   };
+  const yTicks = Array.from(
+    new Set([minMin, 240, 360, 420, 480, 540, maxMin])
+  )
+    .filter((m) => m >= minMin && m <= maxMin)
+    .sort((a, b) => a - b);
 
   const points = valid.map((l, idx) => {
     const x = padLeft + (idx / (valid.length - 1)) * plotW;
@@ -265,7 +287,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
         </linearGradient>
       </defs>
 
-      {[240, 360, 420, 480, 540, 600].map((m) => {
+      {yTicks.map((m) => {
         const y = yForMin(m);
         const isGoal = m === 420;
         return (
@@ -328,7 +350,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
  * 月度 / 年度平均時長柱狀圖 - 原生 SVG
  */
 export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
-  if (rows.length === 0) {
+  if (rows.length === 0 || rows.every((r) => r.stats.count === 0)) {
     return (
       <div className="h-36 flex items-center justify-center text-xs text-slate-500">
         尚無統計資料
@@ -379,9 +401,34 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
       })}
 
       {rows.map((r, idx) => {
+        const x = padLeft + idx * stepW + (stepW - barW) / 2;
+        if (r.stats.count === 0) {
+          return (
+            <g key={r.key}>
+              <text
+                x={x + barW / 2}
+                y={padTop + plotH - 6}
+                textAnchor="middle"
+                fontSize="10"
+                fill="#64748b"
+                fontFamily="monospace"
+              >
+                —
+              </text>
+              <text
+                x={x + barW / 2}
+                y={height - 6}
+                textAnchor="middle"
+                fontSize="10"
+                fill="#94a3b8"
+              >
+                {r.label}
+              </text>
+            </g>
+          );
+        }
         const avg = r.stats.avgDurationMin;
         const h = Math.max(4, (Math.min(maxMin, avg) / maxMin) * plotH);
-        const x = padLeft + idx * stepW + (stepW - barW) / 2;
         const y = padTop + plotH - h;
         const fill = avg >= 420 ? "#2dd4bf" : "#818cf8";
         return (

@@ -21,6 +21,7 @@ export default function CalendarPage() {
   const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
   const [previewMode, setPreviewMode] = useState(false);
   const [filling, setFilling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [monthKey, setMonthKey] = useState(() => getLocalDateString().slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateString());
 
@@ -29,16 +30,22 @@ export default function CalendarPage() {
       const res = await loadSleepLogs();
       setLogs(res.logs);
       setPreviewMode(res.previewMode);
-    } catch {}
+      setError(null);
+    } catch (err: any) {
+      setError(err?.message || "讀取睡眠資料失敗");
+    }
   }, []);
 
   async function handleFillSelectedDate() {
     const est = buildEstimatedLogForDate(selectedDate, logs);
     if (!est) return;
     setFilling(true);
+    setError(null);
     try {
       await saveSleepLog(est, previewMode);
       await refresh();
+    } catch (err: any) {
+      setError(err?.message || "補記失敗，請稍後再試");
     } finally {
       setFilling(false);
     }
@@ -71,9 +78,16 @@ export default function CalendarPage() {
   const selectedLogs = logs.filter(
     (l) => !l.deleted_at && l.wake_date === selectedDate
   );
+  const estimatedForSelected =
+    selectedLogs.length === 0 ? buildEstimatedLogForDate(selectedDate, logs) : null;
 
   return (
     <div className="space-y-4">
+      {error && (
+        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
+          {error}
+        </div>
+      )}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <button
@@ -107,13 +121,18 @@ export default function CalendarPage() {
             const dateStr = `${monthKey}-${String(day).padStart(2, "0")}`;
             const dayLogs = logByDate.get(dateStr) || [];
             const mainLog =
-              dayLogs.find((x) => !x.is_nap) || dayLogs[0] || null;
+              dayLogs.find((x) => !x.is_nap && x.status !== "in_progress") ||
+              dayLogs.find((x) => x.status !== "in_progress") ||
+              dayLogs[0] ||
+              null;
             const dur = mainLog?.duration_min ?? 0;
 
             let tone = "bg-[#0b101d] border-[#232e48] text-slate-500";
             if (mainLog) {
               if (mainLog.status === "special") {
                 tone = "bg-purple-500/20 border-purple-400/40 text-purple-200";
+              } else if (mainLog.status === "in_progress") {
+                tone = "bg-indigo-500/15 border-indigo-400/40 text-indigo-200";
               } else if (mainLog.status === "estimated") {
                 tone =
                   "bg-slate-600/20 border-dashed border-slate-400/50 text-slate-300";
@@ -141,6 +160,8 @@ export default function CalendarPage() {
                   {mainLog
                     ? mainLog.status === "special"
                       ? "特殊"
+                      : mainLog.status === "in_progress"
+                      ? "進行中"
                       : `${(dur / 60).toFixed(1)}h`
                     : "·"}
                 </span>
@@ -176,7 +197,7 @@ export default function CalendarPage() {
         {selectedLogs.length === 0 ? (
           <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
             <span>這天沒有記錄</span>
-            {logs.length > 0 && (
+            {estimatedForSelected && (
               <button
                 onClick={handleFillSelectedDate}
                 disabled={filling}
@@ -198,6 +219,15 @@ export default function CalendarPage() {
             >
               {l.status === "special" ? (
                 <div className="text-purple-200">{l.note || "特殊紀錄"}</div>
+              ) : l.status === "in_progress" ? (
+                <div className="flex items-center justify-between font-mono">
+                  <span className="text-slate-200">
+                    {l.sleep_at ? formatTimeAMPM(l.sleep_at) : "--"} → --
+                  </span>
+                  <span className="text-indigo-300 font-semibold font-sans">
+                    進行中
+                  </span>
+                </div>
               ) : (
                 <div className="flex items-center justify-between font-mono">
                   <span className="text-slate-200 flex items-center gap-1.5">
