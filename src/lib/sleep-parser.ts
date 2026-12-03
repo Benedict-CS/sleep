@@ -169,6 +169,7 @@ export function parseSleepText(
 ): SleepParseResult {
   const rawLines = rawInput.split(/\r?\n/);
   let currentYear = defaultYear;
+  let prevMonth: number | null = null;
   const dateCounts = new Map<string, number>();
   const seenSignatures = new Set<string>();
 
@@ -195,6 +196,7 @@ export function parseSleepText(
     const yearHeaderMatch = clean.match(/^(?:##\s*)?(20\d{2})(?:\s+睡覺)?$/);
     if (yearHeaderMatch) {
       currentYear = parseInt(yearHeaderMatch[1], 10);
+      prevMonth = null;
       parsedLines.push({ lineNumber, raw, kind: "year_header" });
       continue;
     }
@@ -215,9 +217,9 @@ export function parseSleepText(
       continue;
     }
 
-    const rowYear = datePrefixMatch[1]
+    const explicitYear = datePrefixMatch[1]
       ? parseInt(datePrefixMatch[1], 10)
-      : currentYear;
+      : null;
     const month = parseInt(datePrefixMatch[2], 10);
     const day = parseInt(datePrefixMatch[3], 10);
     const rest = datePrefixMatch[4].trim();
@@ -228,6 +230,14 @@ export function parseSleepText(
       unparsed.push(bad);
       continue;
     }
+
+    if (explicitYear !== null) {
+      currentYear = explicitYear;
+    } else if (prevMonth !== null && prevMonth >= 11 && month <= 2) {
+      currentYear += 1;
+    }
+    const rowYear = explicitYear ?? currentYear;
+    prevMonth = month;
 
     const wakeDate = `${rowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const monthKey = wakeDate.slice(0, 7);

@@ -119,6 +119,30 @@ const fullAll = parseSleepText(SLEEP_ALL_SEED_RAW, 2024);
 assert.equal(fullAll.unparsed.length, 0);
 assert.ok(fullAll.logs.length > 1000);
 
+// 8. Dec -> Jan year rollover without explicit year header
+const rolloverSample = `12/30 01:15a.m. 08:15a.m. 7hrs00mins
+12/31 02:00a.m. 09:00a.m. 7hrs00mins
+01/01 03:00a.m. 10:00a.m. 7hrs00mins
+01/02 01:30a.m. 08:30a.m. 7hrs00mins`;
+const rolloverRes = parseSleepText(rolloverSample, 2026);
+assert.equal(rolloverRes.logs.length, 4);
+assert.deepEqual(
+  rolloverRes.logs.map((l) => l.wake_date),
+  ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]
+);
+assert.equal(rolloverRes.year, 2027);
+
+// Explicit year header resets prevMonth so it does not double-increment
+const rolloverWithHeader = `12/31 02:00a.m. 09:00a.m. 7hrs00mins
+## 2027 睡覺
+2027
+01/01 03:00a.m. 10:00a.m. 7hrs00mins`;
+const rolloverHeaderRes = parseSleepText(rolloverWithHeader, 2026);
+assert.deepEqual(
+  rolloverHeaderRes.logs.map((l) => l.wake_date),
+  ["2026-12-31", "2027-01-01"]
+);
+
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
 );

@@ -200,8 +200,17 @@ export default function HomePage() {
       const wakeTime = roundToFiveMinutes(new Date());
       const sleepAt = liveLog.sleep_at || "01:00";
       const dur = calcDurationMinutes(sleepAt, wakeTime);
+      const existingMain = logs.find(
+        (l) =>
+          !l.deleted_at &&
+          !l.is_nap &&
+          l.status !== "in_progress" &&
+          l.wake_date === today
+      );
+      const targetId = existingMain?.id || `sleep_${today}`;
       const completed: SleepLog = {
         ...liveLog,
+        id: targetId,
         wake_date: today,
         month_key: today.slice(0, 7),
         year: parseInt(today.slice(0, 4), 10),
@@ -211,6 +220,9 @@ export default function HomePage() {
         updated_at: new Date().toISOString(),
       };
       await saveSleepLog(completed, previewMode);
+      if (liveLog.id !== targetId) {
+        await deleteSleepLog(liveLog.id, previewMode);
+      }
       setMonthKey(today.slice(0, 7));
       await refresh(true);
     } catch (err: any) {
@@ -227,9 +239,21 @@ export default function HomePage() {
       const nowIso = new Date().toISOString();
       const isSpecial = formStatus === "special";
       const dur = isSpecial ? null : calcDurationMinutes(formSleepAt, formWakeAt);
+      const existingMain =
+        !editingId && !formIsNap
+          ? logs.find(
+              (l) =>
+                !l.deleted_at &&
+                !l.is_nap &&
+                l.status !== "in_progress" &&
+                l.wake_date === formDate
+            )
+          : undefined;
       const id =
         editingId ||
-        (formIsNap ? `sleep_${formDate}_nap_${Date.now()}` : `sleep_${formDate}`);
+        (formIsNap
+          ? `sleep_${formDate}_nap_${Date.now()}`
+          : existingMain?.id || `sleep_${formDate}`);
 
       const log: SleepLog = {
         id,
@@ -246,7 +270,7 @@ export default function HomePage() {
           : "normal",
         is_nap: formIsNap,
         note: formNote.trim() || null,
-        created_at: nowIso,
+        created_at: existingMain?.created_at || nowIso,
         updated_at: nowIso,
       };
       await saveSleepLog(log, previewMode);

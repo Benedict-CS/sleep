@@ -40,17 +40,24 @@ export default function AnalyticsPage() {
     new Set(logs.filter((l) => !l.deleted_at).map((l) => l.year))
   ).sort((a, b) => b - a);
 
+  const effectiveSelectedYear =
+    selectedYear === "all" || years.includes(Number(selectedYear))
+      ? selectedYear
+      : years.length > 0
+      ? String(years[0])
+      : selectedYear;
+
   const scopedLogs =
-    selectedYear === "all"
+    effectiveSelectedYear === "all"
       ? logs
-      : logs.filter((l) => String(l.year) === selectedYear);
+      : logs.filter((l) => String(l.year) === effectiveSelectedYear);
 
   const stats = computeSleepStats(scopedLogs);
   const yearRows = groupStatsByYear(logs);
   const monthRows =
-    selectedYear === "all"
+    effectiveSelectedYear === "all"
       ? yearRows
-      : groupStatsByMonth(logs, parseInt(selectedYear, 10));
+      : groupStatsByMonth(logs, parseInt(effectiveSelectedYear, 10));
 
   return (
     <div className="space-y-4">
@@ -59,7 +66,7 @@ export default function AnalyticsPage() {
         <button
           onClick={() => setSelectedYear("all")}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 border cursor-pointer ${
-            selectedYear === "all"
+            effectiveSelectedYear === "all"
               ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
               : "bg-[#101626] border-[#232e48] text-slate-400"
           }`}
@@ -71,7 +78,7 @@ export default function AnalyticsPage() {
             key={y}
             onClick={() => setSelectedYear(String(y))}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer ${
-              selectedYear === String(y)
+              effectiveSelectedYear === String(y)
                 ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
                 : "bg-[#101626] border-[#232e48] text-slate-400"
             }`}
@@ -149,7 +156,9 @@ export default function AnalyticsPage() {
       {/* 3. 月度 / 年度平均對比 */}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
         <h2 className="text-sm font-bold text-slate-100">
-          {selectedYear === "all" ? "歷年平均睡眠時長" : `${selectedYear} 各月平均時長`}
+          {effectiveSelectedYear === "all"
+            ? "歷年平均睡眠時長"
+            : `${effectiveSelectedYear} 各月平均時長`}
         </h2>
         <PeriodAvgBarSvgChart rows={monthRows} />
       </div>
