@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 
 export interface TimePickerProps {
@@ -12,9 +13,6 @@ export interface TimePickerProps {
   accent?: "indigo" | "teal";
   badgeText?: string | null;
 }
-
-const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
 
 function parseHHMM(value: string): { hour: number; minute: number } {
   const m = /^(\d{1,2}):(\d{1,2})$/.exec((value || "").trim());
@@ -50,11 +48,29 @@ export default function TimePicker({
 }: TimePickerProps) {
   const { hour, minute } = parseHHMM(value);
   const totalMin = hour * 60 + minute;
+  const hourStr = String(hour).padStart(2, "0");
+  const minStr = String(minute).padStart(2, "0");
+
+  const [hourDraft, setHourDraft] = useState(hourStr);
+  const [minDraft, setMinDraft] = useState(minStr);
+  const [hourFocused, setHourFocused] = useState(false);
+  const [minFocused, setMinFocused] = useState(false);
+
+  const hourRef = useRef<HTMLInputElement | null>(null);
+  const minRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!hourFocused) setHourDraft(hourStr);
+  }, [hourStr, hourFocused]);
+
+  useEffect(() => {
+    if (!minFocused) setMinDraft(minStr);
+  }, [minStr, minFocused]);
 
   const focusRing =
     accent === "teal"
-      ? "focus:border-teal-400"
-      : "focus:border-indigo-400";
+      ? "focus:border-teal-400 focus:ring-1 focus:ring-teal-400/30"
+      : "focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400/30";
   const actionColor =
     accent === "teal"
       ? "text-teal-300 hover:text-teal-200"
@@ -63,6 +79,26 @@ export default function TimePicker({
     accent === "teal"
       ? "bg-[#070b12] border-[#202d42]"
       : "bg-[#080b14] border-[#232e48]";
+
+  const commitHour = (rawDigits: string): string => {
+    if (!rawDigits) return hourStr;
+    const clamped = Math.min(23, Math.max(0, parseInt(rawDigits, 10) || 0));
+    const padded = String(clamped).padStart(2, "0");
+    if (padded !== hourStr) {
+      onChange(`${padded}:${minStr}`);
+    }
+    return padded;
+  };
+
+  const commitMinute = (rawDigits: string): string => {
+    if (!rawDigits) return minStr;
+    const clamped = Math.min(59, Math.max(0, parseInt(rawDigits, 10) || 0));
+    const padded = String(clamped).padStart(2, "0");
+    if (padded !== minStr) {
+      onChange(`${hourStr}:${padded}`);
+    }
+    return padded;
+  };
 
   return (
     <div>
@@ -102,39 +138,119 @@ export default function TimePicker({
         </button>
 
         <div className="flex-1 flex items-center justify-center gap-1 min-w-0">
-          <select
-            aria-label={`${label} 小時`}
-            value={String(hour).padStart(2, "0")}
-            onChange={(e) =>
-              onChange(`${e.target.value}:${String(minute).padStart(2, "0")}`)
-            }
-            className={`flex-1 min-w-0 rounded-lg bg-[#101626] border border-[#232e48] px-2 py-2 text-center text-sm font-mono font-bold text-slate-100 focus:outline-none cursor-pointer ${focusRing}`}
-          >
-            {HOURS.map((h) => (
-              <option key={h} value={h} className="bg-[#0e1522] text-slate-100">
-                {h} 時
-              </option>
-            ))}
-          </select>
+          <div className="relative flex-1 min-w-0">
+            <input
+              ref={hourRef}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={2}
+              aria-label={`${label} 小時`}
+              value={hourDraft}
+              onFocus={(e) => {
+                setHourFocused(true);
+                setHourDraft(hourStr);
+                requestAnimationFrame(() => e.target.select());
+              }}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
+                if (!digits) {
+                  setHourDraft("");
+                  return;
+                }
+                if (digits.length === 2 || (digits.length === 1 && Number(digits) >= 3)) {
+                  const padded = commitHour(digits);
+                  setHourDraft(padded);
+                  setHourFocused(false);
+                  requestAnimationFrame(() => {
+                    minRef.current?.focus();
+                    minRef.current?.select();
+                  });
+                } else {
+                  setHourDraft(digits);
+                }
+              }}
+              onBlur={() => {
+                setHourFocused(false);
+                const padded = commitHour(hourDraft);
+                setHourDraft(padded);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  onChange(formatHHMM(totalMin + 60));
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  onChange(formatHHMM(totalMin - 60));
+                } else if (e.key === ":" || e.key === "ArrowRight") {
+                  if (e.currentTarget.selectionStart === hourDraft.length) {
+                    e.preventDefault();
+                    minRef.current?.focus();
+                    minRef.current?.select();
+                  }
+                }
+              }}
+              className={`w-full rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
+            />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
+              時
+            </span>
+          </div>
 
           <span className="text-slate-400 font-mono font-bold text-base select-none">
             :
           </span>
 
-          <select
-            aria-label={`${label} 分鐘`}
-            value={String(minute).padStart(2, "0")}
-            onChange={(e) =>
-              onChange(`${String(hour).padStart(2, "0")}:${e.target.value}`)
-            }
-            className={`flex-1 min-w-0 rounded-lg bg-[#101626] border border-[#232e48] px-2 py-2 text-center text-sm font-mono font-bold text-slate-100 focus:outline-none cursor-pointer ${focusRing}`}
-          >
-            {MINUTES.map((m) => (
-              <option key={m} value={m} className="bg-[#0e1522] text-slate-100">
-                {m} 分
-              </option>
-            ))}
-          </select>
+          <div className="relative flex-1 min-w-0">
+            <input
+              ref={minRef}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={2}
+              aria-label={`${label} 分鐘`}
+              value={minDraft}
+              onFocus={(e) => {
+                setMinFocused(true);
+                setMinDraft(minStr);
+                requestAnimationFrame(() => e.target.select());
+              }}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
+                setMinDraft(digits);
+                if (!digits) return;
+                if (digits.length === 2) {
+                  const padded = commitMinute(digits);
+                  setMinDraft(padded);
+                }
+              }}
+              onBlur={() => {
+                setMinFocused(false);
+                const padded = commitMinute(minDraft);
+                setMinDraft(padded);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  onChange(formatHHMM(totalMin + 1));
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  onChange(formatHHMM(totalMin - 1));
+                } else if (
+                  (e.key === "Backspace" && minDraft === "") ||
+                  (e.key === "ArrowLeft" && e.currentTarget.selectionStart === 0)
+                ) {
+                  e.preventDefault();
+                  hourRef.current?.focus();
+                  hourRef.current?.select();
+                }
+              }}
+              className={`w-full rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
+            />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
+              分
+            </span>
+          </div>
         </div>
 
         <button
