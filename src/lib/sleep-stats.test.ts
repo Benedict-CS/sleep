@@ -103,4 +103,107 @@ assert.equal(y2026.stats.specialCount, 1);
 const estTest = buildEstimatedLogForDate("2026-06-04", seeded);
 assert.equal(estTest?.status, "estimated");
 
+// 4. buildEstimatedLogForDate must NOT downgrade from 2 +/-7d samples to a smaller sameMonth pool
+const sparseMonthLogs: SleepLog[] = [
+  {
+    id: "s1",
+    wake_date: "2026-02-27",
+    month_key: "2026-02",
+    year: 2026,
+    sleep_at: "01:00",
+    wake_at: "08:00",
+    duration_min: 420,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "s2",
+    wake_date: "2026-02-28",
+    month_key: "2026-02",
+    year: 2026,
+    sleep_at: "01:00",
+    wake_at: "08:00",
+    duration_min: 420,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "s3",
+    wake_date: "2026-03-20",
+    month_key: "2026-03",
+    year: 2026,
+    sleep_at: "04:00",
+    wake_at: "10:00",
+    duration_min: 360,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+];
+const noDowngradeEst = buildEstimatedLogForDate("2026-03-01", sparseMonthLogs);
+assert.ok(noDowngradeEst);
+assert.equal(noDowngradeEst.sleep_at, "01:00");
+assert.equal(noDowngradeEst.wake_at, "08:00");
+assert.ok(noDowngradeEst.note?.includes("±7日"));
+
+// 5. Multiple non-nap normal logs on the same date: totalDays vs count clarity
+const multiSameDayLogs: SleepLog[] = [
+  {
+    id: "m1",
+    wake_date: "2026-08-01",
+    month_key: "2026-08",
+    year: 2026,
+    sleep_at: "01:00",
+    wake_at: "04:00",
+    duration_min: 180,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "m2",
+    wake_date: "2026-08-01",
+    month_key: "2026-08",
+    year: 2026,
+    sleep_at: "05:00",
+    wake_at: "10:00",
+    duration_min: 300,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "m3",
+    wake_date: "2026-08-02",
+    month_key: "2026-08",
+    year: 2026,
+    sleep_at: "01:00",
+    wake_at: "08:00",
+    duration_min: 420,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+];
+const multiStats = computeSleepStats(multiSameDayLogs);
+assert.equal(multiStats.totalDays, 2);
+assert.equal(multiStats.count, 3);
+assert.equal(multiStats.avgDurationMin, 300);
+assert.equal(multiStats.goalMetCount, 1);
+assert.equal(multiStats.goalMetPct, 33);
+
 console.log("sleep-stats.test.ts: ALL PASSED");

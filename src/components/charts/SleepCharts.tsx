@@ -3,7 +3,8 @@
 import { useState } from "react";
 import {
   calcDurationMinutes,
-  formatDurationLabel,
+  formatDurationShort,
+  formatTimeAMPM,
   timeToMinutes,
 } from "@/lib/sleep-parser";
 import type { PeriodStatsRow } from "@/lib/sleep-stats";
@@ -26,7 +27,9 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
         l.wake_at &&
         typeof l.duration_min === "number"
     )
-    .sort((a, b) => a.wake_date.localeCompare(b.wake_date))
+    .sort(
+      (a, b) => a.wake_date.localeCompare(b.wake_date) || a.id.localeCompare(b.id)
+    )
     .slice(-45);
 
   if (valid.length === 0) {
@@ -101,10 +104,11 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
           )}
         </span>
         <span>
-          {selected.sleep_at} → {selected.wake_at}
+          {selected.sleep_at ? formatTimeAMPM(selected.sleep_at) : "--"} →{" "}
+          {selected.wake_at ? formatTimeAMPM(selected.wake_at) : "--"}
         </span>
         <span className="font-semibold text-teal-300">
-          {formatDurationLabel(selected.duration_min ?? 0)}
+          {formatDurationShort(selected.duration_min ?? 0)}
         </span>
       </div>
 
@@ -221,10 +225,12 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
       (l) =>
         !l.deleted_at &&
         !l.is_nap &&
-        l.status === "normal" &&
+        (l.status === "normal" || l.status === "estimated") &&
         typeof l.duration_min === "number"
     )
-    .sort((a, b) => a.wake_date.localeCompare(b.wake_date))
+    .sort(
+      (a, b) => a.wake_date.localeCompare(b.wake_date) || a.id.localeCompare(b.id)
+    )
     .slice(-60);
 
   if (valid.length < 2) {
@@ -276,73 +282,107 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
     padTop + plotH
   ).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
 
-  const goalY = yForMin(420);
-
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto select-none">
-      <defs>
-        <linearGradient id="sleepDurGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#818cf8" stopOpacity="0.38" />
-          <stop offset="100%" stopColor="#818cf8" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
+    <div className="space-y-2">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto select-none">
+        <defs>
+          <linearGradient id="sleepDurGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#818cf8" stopOpacity="0.38" />
+            <stop offset="100%" stopColor="#818cf8" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
 
-      {yTicks.map((m) => {
-        const y = yForMin(m);
-        const isGoal = m === 420;
-        return (
-          <g key={m}>
-            <line
-              x1={padLeft}
-              x2={width - padRight}
-              y1={y}
-              y2={y}
-              stroke={isGoal ? "#2dd4bf" : "#1e293b"}
-              strokeWidth={isGoal ? 1.2 : 1}
-              strokeDasharray={isGoal ? "4 3" : undefined}
-            />
-            <text
-              x={padLeft - 6}
-              y={y + 3}
-              textAnchor="end"
-              fontSize="10"
-              fill={isGoal ? "#2dd4bf" : "#64748b"}
-              fontFamily="monospace"
-            >
-              {m / 60}h
-            </text>
-          </g>
-        );
-      })}
-
-      <path d={areaPath} fill="url(#sleepDurGrad)" />
-      <path d={linePath} fill="none" stroke="#818cf8" strokeWidth="2" />
-
-      {points.map((p, idx) => {
-        const dur = p.log.duration_min ?? 0;
-        const color =
-          dur >= 420 ? "#2dd4bf" : dur >= 360 ? "#a5b4fc" : "#fbbf24";
-        return (
-          <g key={p.log.id}>
-            <circle cx={p.x} cy={p.y} r="2.6" fill={color} />
-            {(idx === 0 ||
-              idx === points.length - 1 ||
-              idx % Math.max(1, Math.floor(points.length / 5)) === 0) && (
+        {yTicks.map((m) => {
+          const y = yForMin(m);
+          const isGoal = m === 420;
+          return (
+            <g key={m}>
+              <line
+                x1={padLeft}
+                x2={width - padRight}
+                y1={y}
+                y2={y}
+                stroke={isGoal ? "#2dd4bf" : "#1e293b"}
+                strokeWidth={isGoal ? 1.2 : 1}
+                strokeDasharray={isGoal ? "4 3" : undefined}
+              />
               <text
-                x={p.x}
-                y={height - 6}
-                textAnchor="middle"
-                fontSize="9"
-                fill="#64748b"
+                x={padLeft - 6}
+                y={y + 3}
+                textAnchor="end"
+                fontSize="10"
+                fill={isGoal ? "#2dd4bf" : "#64748b"}
                 fontFamily="monospace"
               >
-                {p.log.wake_date.slice(5)}
+                {m / 60}h
               </text>
-            )}
-          </g>
-        );
-      })}
-    </svg>
+            </g>
+          );
+        })}
+
+        <path d={areaPath} fill="url(#sleepDurGrad)" />
+        <path d={linePath} fill="none" stroke="#818cf8" strokeWidth="2" />
+
+        {points.map((p, idx) => {
+          const dur = p.log.duration_min ?? 0;
+          const isEstimated = p.log.status === "estimated";
+          const color = isEstimated
+            ? "#64748b"
+            : dur >= 420
+            ? "#2dd4bf"
+            : dur >= 360
+            ? "#a5b4fc"
+            : "#fbbf24";
+          return (
+            <g key={p.log.id}>
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r={isEstimated ? 3 : 2.6}
+                fill={color}
+                stroke={isEstimated ? "#cbd5e1" : "none"}
+                strokeWidth={isEstimated ? 1 : 0}
+                strokeDasharray={isEstimated ? "2 1.5" : undefined}
+              >
+                <title>
+                  {p.log.wake_date} {formatDurationShort(dur)}
+                  {isEstimated ? "（平均補記）" : ""}
+                </title>
+              </circle>
+              {(idx === 0 ||
+                idx === points.length - 1 ||
+                idx % Math.max(1, Math.floor(points.length / 5)) === 0) && (
+                <text
+                  x={p.x}
+                  y={height - 6}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fill="#64748b"
+                  fontFamily="monospace"
+                >
+                  {p.log.wake_date.slice(5)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+
+      <div className="flex items-center justify-end gap-4 text-[11px] text-slate-400">
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#2dd4bf]" /> ≥ 7h
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#a5b4fc]" /> 6–7h
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#fbbf24]" /> &lt; 6h
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-slate-500 border border-dashed border-slate-300" /> 補記
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -362,18 +402,29 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
   const height = 175;
   const padLeft = 36;
   const padRight = 12;
-  const padTop = 16;
+  const padTop = 18;
   const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const maxMin = 540; // 9h scale
+  const maxAvg = Math.max(
+    480,
+    ...rows.filter((r) => r.stats.count > 0).map((r) => r.stats.avgDurationMin)
+  );
+  const maxMin = Math.max(540, Math.ceil((maxAvg + 15) / 60) * 60);
+  const tickStep = maxMin > 720 ? 120 : 60;
+  const yTicks: number[] = [360, 420];
+  for (let m = 480; m < maxMin; m += tickStep) {
+    if (!yTicks.includes(m)) yTicks.push(m);
+  }
+  yTicks.sort((a, b) => a - b);
+
   const stepW = plotW / rows.length;
   const barW = Math.max(14, Math.min(38, stepW * 0.58));
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto select-none">
-      {[360, 420, 480].map((m) => {
+      {yTicks.map((m) => {
         const y = padTop + ((maxMin - m) / maxMin) * plotH;
         const isGoal = m === 420;
         return (

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import {
   calcDurationMinutes,
   exportLogsToClassicText,
+  formatDurationShort,
   formatSleepLine,
   parseFlexibleTime,
   parseSleepText,
 } from "./sleep-parser";
+import type { SleepLog } from "./types";
 
 // 1. Time normalization (12:xx a.m., 00:xx a.m., full-width colons, missing dot, p.m.)
 assert.equal(parseFlexibleTime("03:40a.m."), "03:40");
@@ -157,6 +159,98 @@ assert.deepEqual(
   invalidDateRes.logs.map((l) => l.wake_date),
   ["2025-02-28", "2024-02-29"]
 );
+
+// 10. formatDurationShort
+assert.equal(formatDurationShort(425), "7h05m");
+assert.equal(formatDurationShort(0), "0h00m");
+
+// 11. Nap [午睡] round-trip & excluding in_progress from classic export
+const napAndLiveLogs: SleepLog[] = [
+  {
+    id: "sleep_2026-05-10_nap_1",
+    wake_date: "2026-05-10",
+    month_key: "2026-05",
+    year: 2026,
+    sleep_at: "13:30",
+    wake_at: "14:15",
+    duration_min: 45,
+    status: "normal",
+    is_nap: true,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "sleep_2026-05-10_nap_2",
+    wake_date: "2026-05-10",
+    month_key: "2026-05",
+    year: 2026,
+    sleep_at: "16:00",
+    wake_at: "16:30",
+    duration_min: 30,
+    status: "normal",
+    is_nap: true,
+    note: "教室趴睡",
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "sleep_2026-05-10",
+    wake_date: "2026-05-10",
+    month_key: "2026-05",
+    year: 2026,
+    sleep_at: "01:00",
+    wake_at: "08:00",
+    duration_min: 420,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "sleep_live_1",
+    wake_date: "2026-05-11",
+    month_key: "2026-05",
+    year: 2026,
+    sleep_at: "01:30",
+    wake_at: null,
+    duration_min: null,
+    status: "in_progress",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+];
+
+assert.equal(
+  formatSleepLine(napAndLiveLogs[0]),
+  "05/10 01:30p.m. 02:15p.m. 0hrs45mins [午睡]"
+);
+assert.equal(
+  formatSleepLine(napAndLiveLogs[1]),
+  "05/10 04:00p.m. 04:30p.m. 0hrs30mins [午睡] 教室趴睡"
+);
+assert.equal(
+  formatSleepLine({ ...napAndLiveLogs[1], note: "[午睡] 教室趴睡" }),
+  "05/10 04:00p.m. 04:30p.m. 0hrs30mins [午睡] 教室趴睡"
+);
+
+const classicExport = exportLogsToClassicText(napAndLiveLogs);
+assert.ok(!classicExport.includes("睡眠中"));
+assert.ok(!classicExport.includes("05/11"));
+assert.ok(classicExport.includes("[午睡]"));
+
+const reparsed = parseSleepText(classicExport, 2026);
+assert.equal(reparsed.logs.length, 3);
+assert.equal(reparsed.specials.length, 0);
+const reparsedMain = reparsed.logs.find((l) => !l.is_nap);
+assert.equal(reparsedMain?.id, "sleep_2026-05-10");
+const reparsedNaps = reparsed.logs.filter((l) => l.is_nap);
+assert.equal(reparsedNaps.length, 2);
+assert.equal(reparsedNaps[0].note, null);
+assert.equal(reparsedNaps[1].note, "教室趴睡");
 
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`

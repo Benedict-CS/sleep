@@ -38,6 +38,7 @@ export default function ImportPage() {
     isError: boolean;
   } | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -48,7 +49,10 @@ export default function ImportPage() {
       setLogs(dataRes.logs);
       setPreviewMode(dataRes.previewMode);
       setAuthState(auth);
-    } catch {}
+      setLoadError(null);
+    } catch (err: any) {
+      setLoadError(err?.message || "讀取資料失敗");
+    }
   }, []);
 
   useEffect(() => {
@@ -91,10 +95,18 @@ export default function ImportPage() {
   async function handleCopyAllText() {
     const text = exportLogsToClassicText(logs);
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("此瀏覽器不支援自動複製，請改用下載 JSON 備份。");
+      }
       await navigator.clipboard.writeText(text);
       setCopiedAll(true);
       setTimeout(() => setCopiedAll(false), 1800);
-    } catch {}
+    } catch (err: any) {
+      setImportMsg({
+        text: err?.message || "複製失敗，請確認瀏覽器剪貼簿權限",
+        isError: true,
+      });
+    }
   }
 
   function handleDownloadJson() {
@@ -121,6 +133,11 @@ export default function ImportPage() {
 
   return (
     <div className="space-y-4">
+      {loadError && (
+        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
+          {loadError}
+        </div>
+      )}
       {/* 1. 純文字匯入工具 */}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -170,12 +187,41 @@ export default function ImportPage() {
               <span className="text-teal-300 font-semibold">
                 可匯入 {parsed.logs.length} 筆（含 {parsed.specials.length} 筆特殊日）
               </span>
-              {parsed.comments.length > 0 && (
-                <span className="text-slate-400">
-                  略過純文字行 {parsed.comments.length} 筆
-                </span>
-              )}
+              <div className="flex items-center gap-3">
+                {parsed.comments.length > 0 && (
+                  <span className="text-slate-400">
+                    略過純文字行 {parsed.comments.length} 筆
+                  </span>
+                )}
+                {parsed.unparsed.length > 0 && (
+                  <span className="text-rose-300 font-semibold">
+                    無效/無法解析 {parsed.unparsed.length} 筆
+                  </span>
+                )}
+              </div>
             </div>
+
+            {parsed.unparsed.length > 0 && (
+              <div className="bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5 space-y-1 text-rose-200">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-300" />
+                  偵測到 {parsed.unparsed.length} 筆無效日期或無法解析的行（將不會匯入）：
+                </div>
+                {parsed.unparsed.slice(0, 8).map((u) => (
+                  <div
+                    key={u.lineNumber}
+                    className="font-mono text-[11px] pl-5 truncate"
+                  >
+                    第 {u.lineNumber} 行：{u.raw}
+                  </div>
+                ))}
+                {parsed.unparsed.length > 8 && (
+                  <div className="text-[11px] pl-5 text-rose-300/80">
+                    …還有 {parsed.unparsed.length - 8} 筆
+                  </div>
+                )}
+              </div>
+            )}
 
             {parsed.mismatches.length > 0 && (
               <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 space-y-1 text-amber-200">

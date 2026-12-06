@@ -48,6 +48,18 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       setState((prev) => prev ?? hint);
     }
     refresh();
+
+    const onAuthExpired = () => {
+      setState({
+        authenticated: false,
+        user: null,
+        authConfigured: true,
+        supabaseConfigured: true,
+      });
+      setError("登入已逾時，請重新登入");
+    };
+    window.addEventListener("sleep:auth_expired", onAuthExpired);
+    return () => window.removeEventListener("sleep:auth_expired", onAuthExpired);
   }, []);
 
   async function handleLogin(e: React.FormEvent) {

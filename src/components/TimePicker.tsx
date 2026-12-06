@@ -168,6 +168,7 @@ export default function TimePicker({
                   });
                 } else {
                   setHourDraft(digits);
+                  commitHour(digits);
                 }
               }}
               onBlur={() => {
@@ -178,16 +179,28 @@ export default function TimePicker({
               onKeyDown={(e) => {
                 if (e.key === "ArrowUp") {
                   e.preventDefault();
-                  onChange(formatHHMM(totalMin + 60));
+                  const next = formatHHMM(totalMin + 60);
+                  onChange(next);
+                  setHourDraft(next.slice(0, 2));
+                  setMinDraft(next.slice(3, 5));
                 } else if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  onChange(formatHHMM(totalMin - 60));
-                } else if (e.key === ":" || e.key === "ArrowRight") {
-                  if (e.currentTarget.selectionStart === hourDraft.length) {
-                    e.preventDefault();
-                    minRef.current?.focus();
-                    minRef.current?.select();
-                  }
+                  const next = formatHHMM(totalMin - 60);
+                  onChange(next);
+                  setHourDraft(next.slice(0, 2));
+                  setMinDraft(next.slice(3, 5));
+                } else if (e.key === ":") {
+                  e.preventDefault();
+                  minRef.current?.focus();
+                  minRef.current?.select();
+                } else if (
+                  e.key === "ArrowRight" &&
+                  e.currentTarget.selectionStart === hourDraft.length &&
+                  e.currentTarget.selectionEnd === hourDraft.length
+                ) {
+                  e.preventDefault();
+                  minRef.current?.focus();
+                  minRef.current?.select();
                 }
               }}
               className={`w-full rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
@@ -217,11 +230,16 @@ export default function TimePicker({
               }}
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
-                setMinDraft(digits);
-                if (!digits) return;
+                if (!digits) {
+                  setMinDraft("");
+                  return;
+                }
                 if (digits.length === 2) {
                   const padded = commitMinute(digits);
                   setMinDraft(padded);
+                } else {
+                  setMinDraft(digits);
+                  commitMinute(digits);
                 }
               }}
               onBlur={() => {
@@ -232,10 +250,16 @@ export default function TimePicker({
               onKeyDown={(e) => {
                 if (e.key === "ArrowUp") {
                   e.preventDefault();
-                  onChange(formatHHMM(totalMin + 1));
+                  const next = formatHHMM(totalMin + 1);
+                  onChange(next);
+                  setHourDraft(next.slice(0, 2));
+                  setMinDraft(next.slice(3, 5));
                 } else if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  onChange(formatHHMM(totalMin - 1));
+                  const next = formatHHMM(totalMin - 1);
+                  onChange(next);
+                  setHourDraft(next.slice(0, 2));
+                  setMinDraft(next.slice(3, 5));
                 } else if (
                   (e.key === "Backspace" && minDraft === "") ||
                   (e.key === "ArrowLeft" && e.currentTarget.selectionStart === 0)

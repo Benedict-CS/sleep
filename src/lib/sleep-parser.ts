@@ -90,6 +90,13 @@ export function formatDurationLabel(totalMinutes: number): string {
   return `${hrs}hrs${String(mins).padStart(2, "0")}mins`;
 }
 
+export function formatDurationShort(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const hrs = Math.floor(safe / 60);
+  const mins = safe % 60;
+  return `${hrs}h${String(mins).padStart(2, "0")}m`;
+}
+
 export function formatDurationChinese(totalMinutes: number): string {
   const safe = Math.max(0, Math.round(totalMinutes));
   const hrs = Math.floor(safe / 60);
@@ -124,17 +131,21 @@ export function formatSleepLine(log: SleepLog): string {
     typeof log.duration_min === "number"
       ? log.duration_min
       : calcDurationMinutes(log.sleep_at, log.wake_at);
-  const noteText =
+  const baseNote =
     log.status === "estimated"
       ? log.note || "平均補記"
       : log.note || "";
-  const noteSuffix = noteText ? ` ${noteText}` : "";
+  const hasNapTag = /(?:^|\s)\[午睡\](?=\s|$)/.test(baseNote);
+  const noteParts: string[] = [];
+  if (log.is_nap && !hasNapTag) noteParts.push("[午睡]");
+  if (baseNote) noteParts.push(baseNote);
+  const noteSuffix = noteParts.length > 0 ? ` ${noteParts.join(" ")}` : "";
   return `${mmdd} ${formatTimeAMPM(log.sleep_at)} ${formatTimeAMPM(log.wake_at)} ${formatDurationLabel(dur)}${noteSuffix}`;
 }
 
 export function exportLogsToClassicText(logs: SleepLog[]): string {
   const active = logs
-    .filter((l) => !l.deleted_at)
+    .filter((l) => !l.deleted_at && l.status !== "in_progress")
     .sort((a, b) => a.wake_date.localeCompare(b.wake_date) || a.id.localeCompare(b.id));
 
   const lines: string[] = [];
@@ -279,7 +290,11 @@ export function parseSleepText(
       let sleepAt = parseFlexibleTime(sleepMatch[1]);
       const wakeAt = parseFlexibleTime(sleepMatch[2]);
       const reportedDur = sleepMatch[3] ? parseDurationToken(sleepMatch[3]) : null;
-      const note = sleepMatch[4]?.trim() || null;
+      const rawNote = sleepMatch[4]?.trim() || null;
+      const isNap = Boolean(rawNote && /(?:^|\s)\[午睡\](?=\s|$)/.test(rawNote));
+      const note = rawNote
+        ? rawNote.replace(/\s*\[午睡\]\s*/g, " ").trim() || null
+        : null;
 
       if (sleepAt && wakeAt) {
         let calcDur = calcDurationMinutes(sleepAt, wakeAt);
@@ -298,7 +313,7 @@ export function parseSleepText(
         }
 
         // 若同一天出現完全重複的一筆（如複製貼上重複兩次 02/26~02/28），自動去重
-        const sig = `${wakeDate}|${sleepAt}|${wakeAt}|${note || ""}`;
+        const sig = `${wakeDate}|${sleepAt}|${wakeAt}|${isNap ? "nap" : "main"}|${note || ""}`;
         if (seenSignatures.has(sig)) {
           parsedLines.push({
             lineNumber,
@@ -313,7 +328,11 @@ export function parseSleepText(
 
         const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
         dateCounts.set(wakeDate, nextSeq);
-        const id = nextSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${nextSeq}`;
+        const id = isNap
+          ? `sleep_${wakeDate}_nap_${nextSeq}`
+          : nextSeq === 1
+          ? `sleep_${wakeDate}`
+          : `sleep_${wakeDate}_${nextSeq}`;
 
         const durationMismatch =
           reportedDur !== null && reportedDur !== calcDur;
@@ -329,7 +348,7 @@ export function parseSleepText(
           duration_min: calcDur,
           reported_duration_min: reportedDur,
           status: isEstimated ? "estimated" : "normal",
-          is_nap: false,
+          is_nap: isNap,
           note,
           raw_text: clean,
           created_at: nowIso,

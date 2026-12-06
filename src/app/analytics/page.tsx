@@ -7,7 +7,7 @@ import {
   SleepWindowSvgChart,
 } from "@/components/charts/SleepCharts";
 import { getInstantCachedLogs, loadSleepLogs } from "@/lib/sleep-client";
-import { formatDurationLabel } from "@/lib/sleep-parser";
+import { formatDurationShort } from "@/lib/sleep-parser";
 import {
   computeSleepStats,
   groupStatsByMonth,
@@ -18,6 +18,7 @@ import type { SleepLog } from "@/lib/types";
 
 export default function AnalyticsPage() {
   const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
+  const [error, setError] = useState<string | null>(null);
   const [selectedYear, setSelectedYear] = useState<string>(() =>
     String(new Date().getFullYear())
   );
@@ -26,7 +27,10 @@ export default function AnalyticsPage() {
     try {
       const res = await loadSleepLogs();
       setLogs(res.logs);
-    } catch {}
+      setError(null);
+    } catch (err: any) {
+      setError(err?.message || "讀取睡眠資料失敗");
+    }
   }, []);
 
   useEffect(() => {
@@ -61,6 +65,11 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-4">
+      {error && (
+        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
+          {error}
+        </div>
+      )}
       {/* 年份篩選 */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
@@ -95,18 +104,20 @@ export default function AnalyticsPage() {
           <div className="text-lg font-bold font-mono text-slate-100 mt-0.5">
             {stats.totalDays} 天
           </div>
-          {(stats.specialCount > 0 || stats.estimatedCount > 0) && (
+          {(stats.count !== stats.totalDays ||
+            stats.specialCount > 0 ||
+            stats.estimatedCount > 0) && (
             <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
-              實測 {stats.count}
-              {stats.specialCount > 0 ? ` · 特殊 ${stats.specialCount}` : ""}
-              {stats.estimatedCount > 0 ? ` · 補記 ${stats.estimatedCount}` : ""}
+              實測 {stats.count} 筆
+              {stats.specialCount > 0 ? ` · 特殊 ${stats.specialCount} 筆` : ""}
+              {stats.estimatedCount > 0 ? ` · 補記 ${stats.estimatedCount} 筆` : ""}
             </div>
           )}
         </div>
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-3.5">
           <div className="text-[11px] text-slate-400">平均睡眠時長</div>
           <div className="text-lg font-bold font-mono text-teal-300 mt-0.5">
-            {stats.count > 0 ? formatDurationLabel(stats.avgDurationMin) : "--"}
+            {stats.count > 0 ? formatDurationShort(stats.avgDurationMin) : "--"}
           </div>
         </div>
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-3.5">
@@ -173,7 +184,7 @@ export default function AnalyticsPage() {
                 <tr className="text-slate-400 border-b border-[#232e48]">
                   <th className="py-2 pr-2">年份</th>
                   <th className="py-2 px-2">總天數</th>
-                  <th className="py-2 px-2">實測</th>
+                  <th className="py-2 px-2">實測筆數</th>
                   <th className="py-2 px-2">平均入睡</th>
                   <th className="py-2 px-2">平均起床</th>
                   <th className="py-2 px-2">平均時長</th>
@@ -205,7 +216,7 @@ export default function AnalyticsPage() {
                     </td>
                     <td className="py-2 px-2 text-teal-300">
                       {row.stats.count > 0
-                        ? formatDurationLabel(row.stats.avgDurationMin)
+                        ? formatDurationShort(row.stats.avgDurationMin)
                         : "—"}
                     </td>
                     <td className="py-2 pl-2 text-right text-slate-200">

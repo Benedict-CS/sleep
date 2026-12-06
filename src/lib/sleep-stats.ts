@@ -76,10 +76,10 @@ export function buildEstimatedLogForDate(
   if (sample.length < 3) {
     const monthKey = targetDate.slice(0, 7);
     const sameMonth = normals.filter((l) => l.month_key === monthKey);
-    if (sameMonth.length > 0) {
+    if (sameMonth.length > sample.length) {
       sample = sameMonth;
       scopeLabel = "當月";
-    } else {
+    } else if (sample.length === 0) {
       const year = parseInt(targetDate.slice(0, 4), 10);
       const sameYear = normals.filter((l) => l.year === year);
       if (sameYear.length > 0) {

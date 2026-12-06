@@ -27,6 +27,14 @@ export function notifySleepDataChanged() {
   }
 }
 
+export function notifyAuthExpired() {
+  clearSleepClientCache();
+  clearAuthHint();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("sleep:auth_expired"));
+  }
+}
+
 export function clearAuthHint() {
   if (typeof window === "undefined") return;
   try {
@@ -271,8 +279,7 @@ export async function loadSleepLogs(
     }
 
     if (res.status === 401) {
-      clearSleepClientCache();
-      clearAuthHint();
+      notifyAuthExpired();
     }
 
     const data = await res.json().catch(() => ({}));
@@ -349,6 +356,9 @@ export async function saveSleepLog(
     credentials: "include",
     body: JSON.stringify({ action: "upsert", log }),
   });
+  if (res.status === 401) {
+    notifyAuthExpired();
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || `儲存失敗 (HTTP ${res.status})`);
@@ -388,6 +398,9 @@ export async function bulkImportSleepLogs(
     credentials: "include",
     body: JSON.stringify({ action: "bulk_upsert", logs }),
   });
+  if (res.status === 401) {
+    notifyAuthExpired();
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || `批次匯入失敗 (HTTP ${res.status})`);
@@ -423,6 +436,9 @@ export async function deleteSleepLog(
     credentials: "include",
     body: JSON.stringify({ action: "delete", id }),
   });
+  if (res.status === 401) {
+    notifyAuthExpired();
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || `刪除失敗 (HTTP ${res.status})`);
