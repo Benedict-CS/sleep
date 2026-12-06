@@ -34,6 +34,7 @@ import {
   roundToFiveMinutes,
 } from "@/lib/sleep-stats";
 import type { SleepLog, SleepStatus } from "@/lib/types";
+import TimePicker from "@/components/TimePicker";
 
 function shiftMonth(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split("-").map((n) => parseInt(n, 10));
@@ -712,38 +713,25 @@ export default function HomePage() {
                     帶入該日前後 ±7 天平均
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      入睡時間
-                    </label>
-                    <input
-                      type="time"
-                      value={formSleepAt}
-                      onChange={(e) => setFormSleepAt(e.target.value)}
-                      required
-                      className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-slate-400">起床時間</label>
-                      <button
-                        type="button"
-                        onClick={() => setFormWakeAt(roundToFiveMinutes(new Date()))}
-                        className="text-[10px] text-indigo-300 hover:text-indigo-200 cursor-pointer"
-                      >
-                        帶入現在
-                      </button>
-                    </div>
-                    <input
-                      type="time"
-                      value={formWakeAt}
-                      onChange={(e) => setFormWakeAt(e.target.value)}
-                      required
-                      className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100 font-mono"
-                    />
-                  </div>
+                <div className="space-y-3">
+                  <TimePicker
+                    label="入睡時間"
+                    value={formSleepAt}
+                    onChange={setFormSleepAt}
+                    stepMinutes={5}
+                    quickActionLabel="帶入現在"
+                    onQuickAction={() => setFormSleepAt(roundToFiveMinutes(new Date()))}
+                    accent="indigo"
+                  />
+                  <TimePicker
+                    label="起床時間"
+                    value={formWakeAt}
+                    onChange={setFormWakeAt}
+                    stepMinutes={5}
+                    quickActionLabel="帶入現在"
+                    onQuickAction={() => setFormWakeAt(roundToFiveMinutes(new Date()))}
+                    accent="indigo"
+                  />
                 </div>
 
                 <div className="flex items-center justify-between bg-[#0b101d] border border-[#232e48] rounded-xl px-3.5 py-2.5">
