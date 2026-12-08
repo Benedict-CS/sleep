@@ -128,11 +128,16 @@ export function setAuthHint(auth: AuthState, remember?: boolean) {
 }
 
 export async function fetchAuthState(remember?: boolean): Promise<AuthState> {
-  const res = await fetch("/api/auth/me", {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch("/api/auth/me", {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error("目前無法連線至伺服器，請確認網路狀態後再試");
+  }
   if (!res.ok) {
     throw new Error(`驗證狀態取得失敗 (HTTP ${res.status})`);
   }
@@ -147,7 +152,7 @@ async function getPreviewLogs(): Promise<SleepLog[]> {
     const raw = localStorage.getItem(PREVIEW_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SleepLog[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
     const { getSeedSleepLogs } = await import("./sleep-seed");
     const seeded = getSeedSleepLogs();
@@ -235,7 +240,7 @@ export async function loadSleepLogs(
     return { logs: cachedLogs, previewMode: false };
   }
 
-  if (!force && inFlightLoad && inFlightEpoch === mutationEpoch) {
+  if (inFlightLoad && inFlightEpoch === mutationEpoch) {
     return inFlightLoad;
   }
 
@@ -256,11 +261,20 @@ export async function loadSleepLogs(
       ? `?since=${encodeURIComponent(cachedMaxUpdatedAt)}`
       : "";
 
-    const res = await fetch(`/api/sleep${qs}`, {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/sleep${qs}`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+    } catch {
+      throw new Error(
+        cachedLogs && cachedLogs.length > 0
+          ? "目前離線或無法連線至雲端，先顯示本機快取紀錄"
+          : "目前無法連線至雲端，請確認網路狀態後再試"
+      );
+    }
 
     if (seq !== latestLoadSeq || startEpoch !== mutationEpoch) {
       if (inFlightLoad && inFlightLoad !== task) {
@@ -337,8 +351,10 @@ export async function loadSleepLogs(
 
 export async function saveSleepLog(
   log: SleepLog,
-  previewMode: boolean
+  previewMode: boolean,
+  options?: { notify?: boolean }
 ): Promise<void> {
+  const shouldNotify = options?.notify !== false;
   if (previewMode) {
     const existing = await getPreviewLogs();
     const idx = existing.findIndex((x) => x.id === log.id);
@@ -346,16 +362,22 @@ export async function saveSleepLog(
     if (idx >= 0) existing[idx] = updated;
     else existing.push(updated);
     savePreviewLogs(existing);
-    notifySleepDataChanged();
+    if (shouldNotify) notifySleepDataChanged();
+    else cachedAt = 0;
     return;
   }
 
-  const res = await fetch("/api/sleep", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ action: "upsert", log }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("/api/sleep", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ action: "upsert", log }),
+    });
+  } catch {
+    throw new Error("網路連線異常，儲存失敗，請確認網路後再試");
+  }
   if (res.status === 401) {
     notifyAuthExpired();
   }
@@ -372,7 +394,8 @@ export async function saveSleepLog(
     cachedLogs = sortActiveLogs(Array.from(map.values()));
     writeCloudCache(cachedLogs, cachedMaxUpdatedAt);
   }
-  notifySleepDataChanged();
+  if (shouldNotify) notifySleepDataChanged();
+  else cachedAt = 0;
 }
 
 export async function bulkImportSleepLogs(
@@ -392,12 +415,17 @@ export async function bulkImportSleepLogs(
     return logs.length;
   }
 
-  const res = await fetch("/api/sleep", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ action: "bulk_upsert", logs }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("/api/sleep", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ action: "bulk_upsert", logs }),
+    });
+  } catch {
+    throw new Error("網路連線異常，批次匯入失敗，請確認網路後再試");
+  }
   if (res.status === 401) {
     notifyAuthExpired();
   }
@@ -421,21 +449,29 @@ export async function bulkImportSleepLogs(
 
 export async function deleteSleepLog(
   id: string,
-  previewMode: boolean
+  previewMode: boolean,
+  options?: { notify?: boolean }
 ): Promise<void> {
+  const shouldNotify = options?.notify !== false;
   if (previewMode) {
     const existing = (await getPreviewLogs()).filter((x) => x.id !== id);
     savePreviewLogs(existing);
-    notifySleepDataChanged();
+    if (shouldNotify) notifySleepDataChanged();
+    else cachedAt = 0;
     return;
   }
 
-  const res = await fetch("/api/sleep", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ action: "delete", id }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("/api/sleep", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ action: "delete", id }),
+    });
+  } catch {
+    throw new Error("網路連線異常，刪除失敗，請確認網路後再試");
+  }
   if (res.status === 401) {
     notifyAuthExpired();
   }
@@ -449,5 +485,6 @@ export async function deleteSleepLog(
     cachedLogs = sortActiveLogs(cachedLogs.filter((x) => x.id !== id));
     writeCloudCache(cachedLogs, cachedMaxUpdatedAt);
   }
-  notifySleepDataChanged();
+  if (shouldNotify) notifySleepDataChanged();
+  else cachedAt = 0;
 }

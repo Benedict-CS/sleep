@@ -99,7 +99,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   if (state === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#080b14] text-slate-400">
+      <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] flex items-center justify-center bg-[#080b14] text-slate-400">
         <div className="flex items-center gap-2 text-sm">
           <Moon className="w-5 h-5 text-indigo-400 animate-pulse" />
           <span>載入睡眠紀錄中…</span>
@@ -112,7 +112,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   if (!state.authConfigured) {
     return (
       <>
-        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 text-center">
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-xs text-amber-200 text-center">
           預覽模式（已預載 2026 紀錄）：尚未設定{" "}
           <code className="font-mono text-amber-300">SUPABASE_URL</code> 與{" "}
           <code className="font-mono text-amber-300">SUPABASE_SECRET_KEY</code>
@@ -125,7 +125,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   if (!state.authenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#080b14] px-4">
+      <div className="min-h-[100dvh] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-center bg-[#080b14] px-4">
         <form
           onSubmit={handleLogin}
           className="w-full max-w-sm bg-[#101626] border border-[#232e48] rounded-2xl p-6 shadow-2xl space-y-4"
@@ -151,7 +151,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
-                className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-400"
+                className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
               />
             </div>
             <div>
@@ -163,12 +163,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                   placeholder="輸入密碼"
-                  className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 pr-10 text-sm text-slate-100 focus:outline-none focus:border-indigo-400"
+                  className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 pr-11 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg cursor-pointer"
                   aria-label="顯示或隱藏密碼"
                 >
                   {showPass ? (
@@ -180,12 +180,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-slate-300 select-none cursor-pointer">
+            <label className="flex items-center gap-2.5 py-1.5 min-h-[40px] text-xs text-slate-300 select-none cursor-pointer">
               <input
                 type="checkbox"
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
-                className="rounded border-[#232e48] bg-[#080b14] accent-indigo-400"
+                className="w-4 h-4 rounded border-[#232e48] bg-[#080b14] accent-indigo-400"
               />
               記住此裝置 30 天
             </label>
@@ -200,7 +200,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold py-2.5 text-sm transition-colors cursor-pointer"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold py-2.5 text-sm transition-colors cursor-pointer"
           >
             <Lock className="w-4 h-4" />
             {submitting ? "驗證中…" : "登入"}
@@ -213,7 +213,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   return (
     <>
       {!state.supabaseConfigured && (
-        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 text-center">
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-xs text-amber-200 text-center">
           預覽模式：尚未設定{" "}
           <code className="font-mono text-amber-300">SUPABASE_URL</code>，目前暫存於本機。
         </div>

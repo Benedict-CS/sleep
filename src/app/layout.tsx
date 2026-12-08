@@ -11,7 +11,10 @@ export const metadata: Metadata = {
   description: "極簡每日睡眠記錄、作息趨勢分析與多年純文字無痛匯入 PWA",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icons/favicon-32.png",
+    icon: [
+      { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
     apple: "/icons/apple-touch-icon.png",
   },
   appleWebApp: {
@@ -45,22 +48,24 @@ export default function RootLayout({
           content="black-translucent"
         />
       </head>
-      <body className="antialiased bg-[#080b14] text-slate-100 min-h-screen">
+      <body className="antialiased bg-[#080b14] text-slate-100 min-h-[100dvh]">
         <AuthGuard>
-          <header className="sticky top-0 z-40 bg-[#080b14]/88 backdrop-blur-md border-b border-[#232e48]/70 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between">
-            <Link
-              href="/"
-              className="flex items-center gap-2 font-black tracking-wider text-lg text-indigo-300 active:scale-95 transition-transform"
-            >
-              <Moon className="w-5 h-5 text-indigo-400" />
-              <span>SLEEP</span>
-            </Link>
-            <span className="text-[11px] text-slate-400 font-medium">
-              每日作息追蹤
-            </span>
+          <header className="sticky top-0 z-40 bg-[#080b14]/88 backdrop-blur-md border-b border-[#232e48]/70 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 pb-3">
+            <div className="max-w-3xl mx-auto w-full flex items-center justify-between">
+              <Link
+                href="/"
+                className="flex items-center gap-2 font-black tracking-wider text-lg text-indigo-300 active:scale-95 transition-transform min-h-[32px]"
+              >
+                <Moon className="w-5 h-5 text-indigo-400" />
+                <span>SLEEP</span>
+              </Link>
+              <span className="text-[11px] text-slate-400 font-medium">
+                每日作息追蹤
+              </span>
+            </div>
           </header>
 
-          <main className="max-w-xl mx-auto px-3.5 sm:px-4 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
+          <main className="max-w-3xl mx-auto pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
             {children}
           </main>
 

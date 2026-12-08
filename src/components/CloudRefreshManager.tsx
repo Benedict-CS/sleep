@@ -5,7 +5,7 @@ import { notifySleepDataChanged } from "@/lib/sleep-client";
 
 export function CloudRefreshManager() {
   useEffect(() => {
-    let lastRefresh = 0;
+    let lastRefresh = Date.now();
 
     function triggerRefresh() {
       const now = Date.now();

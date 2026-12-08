@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronLeft,
@@ -53,6 +53,7 @@ export default function HomePage() {
   );
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   // Modal state
   const [showForm, setShowForm] = useState(false);
@@ -120,6 +121,9 @@ export default function HomePage() {
   }
 
   async function handleStartSleep() {
+    if (savingRef.current) return;
+    if (logs.some((l) => !l.deleted_at && l.status === "in_progress")) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const today = getLocalDateString();
@@ -144,11 +148,14 @@ export default function HomePage() {
     } catch (err: any) {
       setError(err?.message || "開始睡眠紀錄失敗");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function handleWakeUp(liveLog: SleepLog, asNap = false) {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const today = getLocalDateString();
@@ -219,7 +226,10 @@ export default function HomePage() {
         created_at: createdAt,
         updated_at: new Date().toISOString(),
       };
-      await saveSleepLog(completed, previewMode);
+      const hasDeletes = idsToDeleteAfterSave.some(
+        (delId) => delId && delId !== targetId
+      );
+      await saveSleepLog(completed, previewMode, { notify: !hasDeletes });
       for (const delId of idsToDeleteAfterSave) {
         if (delId && delId !== targetId) {
           await deleteSleepLog(delId, previewMode);
@@ -230,12 +240,15 @@ export default function HomePage() {
     } catch (err: any) {
       setError(err?.message || "完成起床紀錄失敗");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function handleCancelInProgress(id: string) {
+    if (savingRef.current) return;
     if (!confirm("確定取消此次進行中的睡眠紀錄？")) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await deleteSleepLog(id, previewMode);
@@ -243,17 +256,22 @@ export default function HomePage() {
     } catch (err: any) {
       setError(err?.message || "取消失敗");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function handleDelete(id: string) {
+    if (savingRef.current) return;
     if (!confirm("確定刪除這筆睡眠紀錄？")) return;
+    savingRef.current = true;
     try {
       await deleteSleepLog(id, previewMode);
       await refresh(true);
     } catch (err: any) {
       setError(err?.message || "刪除失敗");
+    } finally {
+      savingRef.current = false;
     }
   }
 
@@ -270,6 +288,8 @@ export default function HomePage() {
       setError(err?.message || "複製失敗，請確認瀏覽器剪貼簿權限");
     }
   }
+
+  const currentMonthKey = getLocalDateString().slice(0, 7);
 
   return (
     <div className="space-y-4">
@@ -311,7 +331,7 @@ export default function HomePage() {
               <button
                 onClick={() => openEditForm(inProgressLog)}
                 disabled={saving}
-                className="px-2.5 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-300 hover:text-indigo-300 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-300 hover:text-indigo-300 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 active:scale-95"
                 title="編輯入睡時間"
               >
                 <Edit3 className="w-3.5 h-3.5" />
@@ -320,7 +340,7 @@ export default function HomePage() {
               <button
                 onClick={() => handleCancelInProgress(inProgressLog.id)}
                 disabled={saving}
-                className="p-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-50"
+                className="min-w-[40px] min-h-[40px] p-2 flex items-center justify-center rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-50 active:scale-95"
                 title="取消此次睡眠"
                 aria-label="取消此次睡眠"
               >
@@ -333,17 +353,17 @@ export default function HomePage() {
             <button
               onClick={() => handleWakeUp(inProgressLog, false)}
               disabled={saving}
-              className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 text-slate-950 font-bold text-sm transition-colors cursor-pointer"
+              className="flex-1 min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 text-slate-950 font-bold text-sm transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap"
             >
-              <Sun className="w-4 h-4" />
+              <Sun className="w-4 h-4 shrink-0" />
               起床了
             </button>
             <button
               onClick={() => handleWakeUp(inProgressLog, true)}
               disabled={saving}
-              className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0b101d] hover:bg-[#1a2238] border border-indigo-400/35 disabled:opacity-50 text-indigo-200 font-semibold text-sm transition-colors cursor-pointer"
+              className="min-h-[44px] flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0b101d] hover:bg-[#1a2238] border border-indigo-400/35 disabled:opacity-50 text-indigo-200 font-semibold text-sm transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap"
             >
-              <Coffee className="w-4 h-4 text-indigo-300" />
+              <Coffee className="w-4 h-4 text-indigo-300 shrink-0" />
               午睡起床
             </button>
           </div>
@@ -353,16 +373,16 @@ export default function HomePage() {
           <button
             onClick={handleStartSleep}
             disabled={saving || loading}
-            className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-[#151d30] hover:bg-[#1b253d] disabled:opacity-50 border border-indigo-400/30 text-indigo-200 font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
+            className="min-h-[48px] flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-[#151d30] hover:bg-[#1b253d] disabled:opacity-50 border border-indigo-400/30 text-indigo-200 font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
           >
-            <Moon className="w-4 h-4 text-indigo-300" />
+            <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
             準備睡覺
           </button>
           <button
             onClick={openNewForm}
-            className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
+            className="min-h-[48px] flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             記一筆睡眠
           </button>
         </div>
@@ -370,17 +390,27 @@ export default function HomePage() {
 
       {/* 2. 月份切換與概覽 */}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <button
             onClick={() => setMonthKey((m) => shiftMonth(m, -1))}
-            className="p-1.5 rounded-lg hover:bg-[#1a2238] text-slate-300 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] p-2 flex items-center justify-center rounded-xl hover:bg-[#1a2238] text-slate-300 cursor-pointer active:scale-95"
             aria-label="上個月"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
-          <div className="text-center">
-            <div className="text-base font-bold text-slate-100 font-mono">
-              {monthKey}
+          <div className="text-center min-w-0">
+            <div className="flex items-center justify-center gap-2">
+              <span className="text-base font-bold text-slate-100 font-mono">
+                {monthKey}
+              </span>
+              {monthKey !== currentMonthKey && (
+                <button
+                  onClick={() => setMonthKey(currentMonthKey)}
+                  className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+                >
+                  回到本月
+                </button>
+              )}
             </div>
             <div className="text-[11px] text-slate-400">
               {monthStats.totalDays} 天紀錄
@@ -403,15 +433,15 @@ export default function HomePage() {
           </div>
           <button
             onClick={() => setMonthKey((m) => shiftMonth(m, 1))}
-            className="p-1.5 rounded-lg hover:bg-[#1a2238] text-slate-300 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] p-2 flex items-center justify-center rounded-xl hover:bg-[#1a2238] text-slate-300 cursor-pointer active:scale-95"
             aria-label="下個月"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 text-center">
-          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
             <div className="text-[10px] text-slate-400">平均時長</div>
             <div className="text-sm font-bold text-teal-300 font-mono mt-0.5">
               {monthStats.count > 0
@@ -419,7 +449,7 @@ export default function HomePage() {
                 : "--"}
             </div>
           </div>
-          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-1">
+          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
             <div className="text-[10px] text-slate-400">平均入睡</div>
             <div className="text-sm font-bold text-indigo-300 font-mono mt-0.5">
               {monthStats.count > 0
@@ -427,7 +457,7 @@ export default function HomePage() {
                 : "--"}
             </div>
           </div>
-          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-1">
+          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
             <div className="text-[10px] text-slate-400">平均起床</div>
             <div className="text-sm font-bold text-slate-200 font-mono mt-0.5">
               {monthStats.count > 0
@@ -435,7 +465,7 @@ export default function HomePage() {
                 : "--"}
             </div>
           </div>
-          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-1">
+          <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
             <div className="text-[10px] text-slate-400">≥7h 達標</div>
             <div className="text-sm font-bold text-slate-100 font-mono mt-0.5">
               {monthStats.count > 0 ? `${monthStats.goalMetPct}%` : "--"}
@@ -453,7 +483,7 @@ export default function HomePage() {
           {monthLogs.length > 0 && (
             <button
               onClick={handleCopyMonth}
-              className="flex items-center gap-1 text-xs text-indigo-300 hover:text-indigo-200 cursor-pointer"
+              className="flex items-center gap-1 py-1 px-2 rounded-lg text-xs text-indigo-300 hover:text-indigo-200 hover:bg-[#101626] cursor-pointer"
             >
               {copied ? (
                 <>
@@ -479,7 +509,7 @@ export default function HomePage() {
             {monthKey} 尚無睡眠紀錄。可點擊上方「記一筆睡眠」或到「匯入備份」貼上歷史日誌。
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {monthLogs.map((log) => {
               const dur = log.duration_min ?? 0;
               const isEst = log.status === "estimated";
@@ -547,20 +577,20 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       onClick={() => openEditForm(log)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer"
+                      className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
                       aria-label="編輯"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleDelete(log.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer"
+                      className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
                       aria-label="刪除"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

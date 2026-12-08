@@ -41,7 +41,11 @@ export default function AnalyticsPage() {
   }, [refresh]);
 
   const years = Array.from(
-    new Set(logs.filter((l) => !l.deleted_at).map((l) => l.year))
+    new Set(
+      logs
+        .filter((l) => !l.deleted_at && l.status !== "in_progress")
+        .map((l) => l.year)
+    )
   ).sort((a, b) => b - a);
 
   const effectiveSelectedYear =
@@ -74,7 +78,7 @@ export default function AnalyticsPage() {
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
           onClick={() => setSelectedYear("all")}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 border cursor-pointer ${
+          className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border cursor-pointer active:scale-95 ${
             effectiveSelectedYear === "all"
               ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
               : "bg-[#101626] border-[#232e48] text-slate-400"
@@ -86,7 +90,7 @@ export default function AnalyticsPage() {
           <button
             key={y}
             onClick={() => setSelectedYear(String(y))}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer ${
+            className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer active:scale-95 ${
               effectiveSelectedYear === String(y)
                 ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
                 : "bg-[#101626] border-[#232e48] text-slate-400"
@@ -122,7 +126,7 @@ export default function AnalyticsPage() {
         </div>
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-3.5">
           <div className="text-[11px] text-slate-400">平均入睡 / 起床</div>
-          <div className="text-sm font-bold font-mono text-indigo-300 mt-1">
+          <div className="text-[13px] sm:text-sm font-bold font-mono text-indigo-300 mt-1 whitespace-nowrap">
             {stats.count > 0
               ? `${offsetMinutesToTime(stats.avgSleepOffsetMin)} → ${offsetMinutesToTime(
                   stats.avgWakeMin
@@ -158,7 +162,7 @@ export default function AnalyticsPage() {
             每日睡眠時長趨勢（近 60 筆）
           </h2>
           <p className="text-[11px] text-slate-400">
-            青綠虛線為 7 小時目標線
+            點擊任意資料點可查看明細；青綠虛線為 7 小時目標線
           </p>
         </div>
         <SleepDurationSvgChart logs={scopedLogs} />
@@ -166,11 +170,16 @@ export default function AnalyticsPage() {
 
       {/* 3. 月度 / 年度平均對比 */}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
-        <h2 className="text-sm font-bold text-slate-100">
-          {effectiveSelectedYear === "all"
-            ? "歷年平均睡眠時長"
-            : `${effectiveSelectedYear} 各月平均時長`}
-        </h2>
+        <div>
+          <h2 className="text-sm font-bold text-slate-100">
+            {effectiveSelectedYear === "all"
+              ? "歷年平均睡眠時長"
+              : `${effectiveSelectedYear} 各月平均時長`}
+          </h2>
+          <p className="text-[11px] text-slate-400">
+            點擊任意長條可查看該時段平均入睡、起床與達標率
+          </p>
+        </div>
         <PeriodAvgBarSvgChart rows={monthRows} />
       </div>
 
@@ -179,16 +188,16 @@ export default function AnalyticsPage() {
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2.5">
           <h2 className="text-sm font-bold text-slate-100">歷年作息總表</h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full text-xs text-left whitespace-nowrap">
               <thead>
                 <tr className="text-slate-400 border-b border-[#232e48]">
-                  <th className="py-2 pr-2">年份</th>
-                  <th className="py-2 px-2">總天數</th>
-                  <th className="py-2 px-2">實測筆數</th>
-                  <th className="py-2 px-2">平均入睡</th>
-                  <th className="py-2 px-2">平均起床</th>
-                  <th className="py-2 px-2">平均時長</th>
-                  <th className="py-2 pl-2 text-right">≥7h</th>
+                  <th className="py-2 pr-3">年份</th>
+                  <th className="py-2 px-2.5">總天數</th>
+                  <th className="py-2 px-2.5">實測筆數</th>
+                  <th className="py-2 px-2.5">平均入睡</th>
+                  <th className="py-2 px-2.5">平均起床</th>
+                  <th className="py-2 px-2.5">平均時長</th>
+                  <th className="py-2 pl-2.5 text-right">≥7h</th>
                 </tr>
               </thead>
               <tbody>
@@ -197,29 +206,29 @@ export default function AnalyticsPage() {
                     key={row.key}
                     className="border-b border-[#232e48]/50 font-mono"
                   >
-                    <td className="py-2 pr-2 font-bold text-indigo-300">
+                    <td className="py-2.5 pr-3 font-bold text-indigo-300">
                       {row.key}
                     </td>
-                    <td className="py-2 px-2 text-slate-100 font-bold">
+                    <td className="py-2.5 px-2.5 text-slate-100 font-bold">
                       {row.stats.totalDays}
                     </td>
-                    <td className="py-2 px-2 text-slate-400">{row.stats.count}</td>
-                    <td className="py-2 px-2 text-slate-300">
+                    <td className="py-2.5 px-2.5 text-slate-400">{row.stats.count}</td>
+                    <td className="py-2.5 px-2.5 text-slate-300">
                       {row.stats.count > 0
                         ? offsetMinutesToTime(row.stats.avgSleepOffsetMin)
                         : "—"}
                     </td>
-                    <td className="py-2 px-2 text-slate-300">
+                    <td className="py-2.5 px-2.5 text-slate-300">
                       {row.stats.count > 0
                         ? offsetMinutesToTime(row.stats.avgWakeMin)
                         : "—"}
                     </td>
-                    <td className="py-2 px-2 text-teal-300">
+                    <td className="py-2.5 px-2.5 text-teal-300">
                       {row.stats.count > 0
                         ? formatDurationShort(row.stats.avgDurationMin)
                         : "—"}
                     </td>
-                    <td className="py-2 pl-2 text-right text-slate-200">
+                    <td className="py-2.5 pl-2.5 text-right text-slate-200">
                       {row.stats.count > 0 ? `${row.stats.goalMetPct}%` : "—"}
                     </td>
                   </tr>

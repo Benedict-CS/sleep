@@ -62,11 +62,11 @@ export default function ImportPage() {
     return () => window.removeEventListener("sleep:data_changed", handler);
   }, [refresh]);
 
+  const parsedYear = /^\d{4}$/.test(defaultYear.trim())
+    ? parseInt(defaultYear.trim(), 10)
+    : new Date().getFullYear();
   const parsed = rawText.trim()
-    ? parseSleepText(
-        rawText,
-        parseInt(defaultYear, 10) || new Date().getFullYear()
-      )
+    ? parseSleepText(rawText, parsedYear)
     : null;
 
   async function handleImport() {
@@ -156,17 +156,24 @@ export default function ImportPage() {
           <label className="text-xs text-slate-400">預設起始年份：</label>
           <input
             type="number"
+            inputMode="numeric"
+            min={2000}
+            max={2099}
             value={defaultYear}
             onChange={(e) => setDefaultYear(e.target.value)}
-            className="w-24 rounded-lg bg-[#080b14] border border-[#232e48] px-2.5 py-1 text-xs font-mono text-slate-100"
+            className="w-24 rounded-lg bg-[#080b14] border border-[#232e48] px-2.5 py-1.5 text-base font-mono text-slate-100 focus:outline-none focus:border-indigo-400"
           />
           <button
             type="button"
             onClick={async () => {
-              const { SLEEP_ALL_SEED_RAW } = await import("@/lib/sleep-seed");
-              setRawText(SLEEP_ALL_SEED_RAW);
+              try {
+                const { SLEEP_ALL_SEED_RAW } = await import("@/lib/sleep-seed");
+                setRawText(SLEEP_ALL_SEED_RAW);
+              } catch {
+                setImportMsg({ text: "載入預載資料失敗", isError: true });
+              }
             }}
-            className="flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer"
+            className="min-h-[38px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer active:scale-95"
           >
             <Sparkles className="w-3.5 h-3.5" />
             預載 2024–2026 全部紀錄
@@ -178,7 +185,7 @@ export default function ImportPage() {
           onChange={(e) => setRawText(e.target.value)}
           rows={7}
           placeholder={`貼上你的睡眠筆記，例如：\n## 2025 睡覺\n2025\n01/01 02:30a.m. 09:30a.m. 7hrs00mins`}
-          className="w-full rounded-xl bg-[#080b14] border border-[#232e48] p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-400"
+          className="w-full rounded-xl bg-[#080b14] border border-[#232e48] p-3 text-base font-mono text-slate-200 focus:outline-none focus:border-indigo-400"
         />
 
         {parsed && (
@@ -210,7 +217,7 @@ export default function ImportPage() {
                 {parsed.unparsed.slice(0, 8).map((u) => (
                   <div
                     key={u.lineNumber}
-                    className="font-mono text-[11px] pl-5 truncate"
+                    className="font-mono text-[11px] pl-5 break-all"
                   >
                     第 {u.lineNumber} 行：{u.raw}
                   </div>
@@ -245,7 +252,7 @@ export default function ImportPage() {
               type="button"
               onClick={handleImport}
               disabled={importing || parsed.logs.length === 0}
-              className="w-full py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer active:scale-[0.99]"
             >
               {importing ? "匯入中…" : `確認匯入 ${parsed.logs.length} 筆`}
             </button>
@@ -273,7 +280,7 @@ export default function ImportPage() {
         <div className="grid grid-cols-2 gap-2.5">
           <button
             onClick={handleCopyAllText}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0b101d] border border-[#232e48] hover:border-indigo-400/40 text-xs font-semibold text-slate-200 cursor-pointer"
+            className="min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0b101d] border border-[#232e48] hover:border-indigo-400/40 text-xs font-semibold text-slate-200 cursor-pointer active:scale-[0.98]"
           >
             {copiedAll ? (
               <>
@@ -289,7 +296,7 @@ export default function ImportPage() {
           </button>
           <button
             onClick={handleDownloadJson}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0b101d] border border-[#232e48] hover:border-indigo-400/40 text-xs font-semibold text-slate-200 cursor-pointer"
+            className="min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0b101d] border border-[#232e48] hover:border-indigo-400/40 text-xs font-semibold text-slate-200 cursor-pointer active:scale-[0.98]"
           >
             <Download className="w-4 h-4 text-teal-300" />
             下載 JSON 備份
@@ -326,7 +333,7 @@ export default function ImportPage() {
         {authState?.authenticated && (
           <button
             onClick={handleLogout}
-            className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer"
+            className="w-full min-h-[44px] mt-2 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer active:scale-[0.99]"
           >
             <LogOut className="w-3.5 h-3.5" />
             登出 ({authState.user})

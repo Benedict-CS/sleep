@@ -58,6 +58,8 @@ export default function TimePicker({
 
   const hourRef = useRef<HTMLInputElement | null>(null);
   const minRef = useRef<HTMLInputElement | null>(null);
+  const hourJustFocusedRef = useRef(false);
+  const minJustFocusedRef = useRef(false);
 
   useEffect(() => {
     if (!hourFocused) setHourDraft(hourStr);
@@ -118,7 +120,7 @@ export default function TimePicker({
           <button
             type="button"
             onClick={onQuickAction}
-            className={`text-[11px] font-semibold cursor-pointer ${actionColor}`}
+            className={`px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] min-h-[32px] text-xs font-semibold cursor-pointer active:scale-95 ${actionColor}`}
           >
             {quickActionLabel}
           </button>
@@ -131,9 +133,9 @@ export default function TimePicker({
           onClick={() => onChange(formatHHMM(totalMin - stepMinutes))}
           title={`減少 ${stepMinutes} 分鐘`}
           aria-label={`減少 ${stepMinutes} 分鐘`}
-          className="px-2.5 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center gap-0.5 shrink-0 cursor-pointer active:scale-95"
+          className="min-h-[44px] min-w-[52px] px-3 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer active:scale-95"
         >
-          <Minus className="w-3 h-3" />
+          <Minus className="w-3.5 h-3.5" />
           <span>{stepMinutes}</span>
         </button>
 
@@ -150,7 +152,24 @@ export default function TimePicker({
               onFocus={(e) => {
                 setHourFocused(true);
                 setHourDraft(hourStr);
-                requestAnimationFrame(() => e.target.select());
+                hourJustFocusedRef.current = true;
+                const el = e.currentTarget;
+                el.select();
+                try {
+                  el.setSelectionRange(0, el.value.length);
+                } catch {}
+                requestAnimationFrame(() => {
+                  el.select();
+                  try {
+                    el.setSelectionRange(0, el.value.length);
+                  } catch {}
+                });
+              }}
+              onMouseUp={(e) => {
+                if (hourJustFocusedRef.current) {
+                  e.preventDefault();
+                  hourJustFocusedRef.current = false;
+                }
               }}
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
@@ -162,9 +181,12 @@ export default function TimePicker({
                   const padded = commitHour(digits);
                   setHourDraft(padded);
                   setHourFocused(false);
+                  minRef.current?.focus();
                   requestAnimationFrame(() => {
-                    minRef.current?.focus();
                     minRef.current?.select();
+                    try {
+                      minRef.current?.setSelectionRange(0, 2);
+                    } catch {}
                   });
                 } else {
                   setHourDraft(digits);
@@ -173,6 +195,7 @@ export default function TimePicker({
               }}
               onBlur={() => {
                 setHourFocused(false);
+                hourJustFocusedRef.current = false;
                 const padded = commitHour(hourDraft);
                 setHourDraft(padded);
               }}
@@ -203,7 +226,7 @@ export default function TimePicker({
                   minRef.current?.select();
                 }
               }}
-              className={`w-full rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
+              className={`w-full min-h-[44px] rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2.5 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
             />
             <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
               時
@@ -226,7 +249,24 @@ export default function TimePicker({
               onFocus={(e) => {
                 setMinFocused(true);
                 setMinDraft(minStr);
-                requestAnimationFrame(() => e.target.select());
+                minJustFocusedRef.current = true;
+                const el = e.currentTarget;
+                el.select();
+                try {
+                  el.setSelectionRange(0, el.value.length);
+                } catch {}
+                requestAnimationFrame(() => {
+                  el.select();
+                  try {
+                    el.setSelectionRange(0, el.value.length);
+                  } catch {}
+                });
+              }}
+              onMouseUp={(e) => {
+                if (minJustFocusedRef.current) {
+                  e.preventDefault();
+                  minJustFocusedRef.current = false;
+                }
               }}
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
@@ -244,6 +284,7 @@ export default function TimePicker({
               }}
               onBlur={() => {
                 setMinFocused(false);
+                minJustFocusedRef.current = false;
                 const padded = commitMinute(minDraft);
                 setMinDraft(padded);
               }}
@@ -269,7 +310,7 @@ export default function TimePicker({
                   hourRef.current?.select();
                 }
               }}
-              className={`w-full rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
+              className={`w-full min-h-[44px] rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2.5 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
             />
             <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
               分
@@ -282,9 +323,9 @@ export default function TimePicker({
           onClick={() => onChange(formatHHMM(totalMin + stepMinutes))}
           title={`增加 ${stepMinutes} 分鐘`}
           aria-label={`增加 ${stepMinutes} 分鐘`}
-          className="px-2.5 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center gap-0.5 shrink-0 cursor-pointer active:scale-95"
+          className="min-h-[44px] min-w-[52px] px-3 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer active:scale-95"
         >
-          <Plus className="w-3 h-3" />
+          <Plus className="w-3.5 h-3.5" />
           <span>{stepMinutes}</span>
         </button>
       </div>

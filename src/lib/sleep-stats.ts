@@ -47,6 +47,54 @@ export function getLocalDateString(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+export function isValidDateYMD(ymd: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return false;
+  const y = parseInt(m[1], 10);
+  const mon = parseInt(m[2], 10);
+  const d = parseInt(m[3], 10);
+  if (mon < 1 || mon > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mon - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === mon - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function addDaysYMD(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split("-").map((n) => parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    dt.getUTCDate()
+  ).padStart(2, "0")}`;
+}
+
+/**
+ * When converting an overnight in-progress log (e.g. started 23:30 on Dec 6) into a
+ * completed log on the following morning (Dec 7), attribute wake_date to Dec 7.
+ * If sleep started after midnight (e.g. 01:00 on Dec 7), sleepDate is already Dec 7.
+ */
+export function inferWakeDateForOvernightEdit(
+  sleepDate: string,
+  sleepAt: string,
+  todayDate: string
+): string {
+  if (!isValidDateYMD(sleepDate)) {
+    return isValidDateYMD(todayDate) ? todayDate : sleepDate;
+  }
+  if (!isValidDateYMD(todayDate) || sleepDate === todayDate) {
+    return sleepDate;
+  }
+  if (
+    todayDate === addDaysYMD(sleepDate, 1) &&
+    bedtimeToOffsetMinutes(sleepAt) < 0
+  ) {
+    return todayDate;
+  }
+  return sleepDate;
+}
+
 /**
  * Build an estimated SleepLog for a missing wakeDate using surrounding +/- 7 days
  * measured averages (falling back to same month / same year / overall if needed).

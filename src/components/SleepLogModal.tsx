@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { deleteSleepLog, saveSleepLog } from "@/lib/sleep-client";
 import {
   calcDurationMinutes,
   formatDurationChinese,
   parseSleepText,
+  timeToMinutes,
 } from "@/lib/sleep-parser";
 import {
   buildEstimatedLogForDate,
+  getLocalDateString,
+  inferWakeDateForOvernightEdit,
+  isValidDateYMD,
   roundToFiveMinutes,
 } from "@/lib/sleep-stats";
 import type { SleepLog, SleepStatus } from "@/lib/types";
@@ -53,20 +57,47 @@ export default function SleepLogModal({
   const [autoSwitchedFromEstimated, setAutoSwitchedFromEstimated] =
     useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const wakeEditedByUserRef = useRef(false);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !savingRef.current) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  const isDefaultEstimatedNote = (note: string) =>
+    /^平均補記(?:\s*\([^)]+\))?$/.test(note.trim());
 
   function handleUserChangeSleepAt(val: string) {
     setFormSleepAt(val);
     if (formStatus === "estimated" && val !== formSleepAt) {
       setFormStatus("normal");
       setAutoSwitchedFromEstimated(true);
+      if (isDefaultEstimatedNote(formNote)) {
+        setFormNote("");
+      }
     }
   }
 
   function handleUserChangeWakeAt(val: string) {
+    wakeEditedByUserRef.current = true;
     setFormWakeAt(val);
     if (formStatus === "estimated" && val !== formWakeAt) {
       setFormStatus("normal");
       setAutoSwitchedFromEstimated(true);
+      if (isDefaultEstimatedNote(formNote)) {
+        setFormNote("");
+      }
     }
   }
 
@@ -110,7 +141,13 @@ export default function SleepLogModal({
 
   async function handleSaveForm(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     setFormError(null);
+    if (!isValidDateYMD(formDate)) {
+      setFormError("請輸入有效的日期格式 (YYYY-MM-DD)");
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -256,7 +293,10 @@ export default function SleepLogModal({
         created_at: createdAt,
         updated_at: nowIso,
       };
-      await saveSleepLog(log, previewMode);
+      const hasDeletes = idsToDeleteAfterSave.some(
+        (delId) => delId && delId !== targetId
+      );
+      await saveSleepLog(log, previewMode, { notify: !hasDeletes });
       for (const delId of idsToDeleteAfterSave) {
         if (delId && delId !== targetId) {
           await deleteSleepLog(delId, previewMode);
@@ -266,6 +306,7 @@ export default function SleepLogModal({
     } catch (err: any) {
       setFormError(err?.message || "儲存失敗");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -275,22 +316,49 @@ export default function SleepLogModal({
       ? calcDurationMinutes(formSleepAt, formWakeAt)
       : 0;
 
+  const isOvernightCross =
+    formStatus !== "in_progress" &&
+    formStatus !== "special" &&
+    timeToMinutes(formSleepAt) > timeToMinutes(formWakeAt);
+
+  const effectiveIsNapPreview = formStatus === "special" ? false : formIsNap;
   const existingMainOnFormDate =
-    !editingLog && !(formStatus === "special" ? false : formIsNap)
+    formStatus !== "in_progress" && !effectiveIsNapPreview
       ? logs.find(
           (l) =>
             !l.deleted_at &&
             !l.is_nap &&
             l.status !== "in_progress" &&
-            l.wake_date === formDate
+            l.wake_date === formDate &&
+            l.id !== editingLog?.id
         )
       : undefined;
 
+  const willBlockDateMove =
+    Boolean(
+      editingLog &&
+        existingMainOnFormDate &&
+        !(
+          editingLog.status === "in_progress" &&
+          existingMainOnFormDate.status === "estimated"
+        ) &&
+        (editingLog.wake_date !== formDate ||
+          editingLog.is_nap ||
+          editingLog.status === "in_progress")
+    );
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !savingRef.current) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
+    >
       <form
         onSubmit={handleSaveForm}
-        className="w-full max-w-md bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-md sm:max-w-lg bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-100">
@@ -299,7 +367,8 @@ export default function SleepLogModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+            aria-label="關閉視窗"
+            className="p-2 -mr-1 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-200 hover:bg-[#1a2238] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -315,13 +384,13 @@ export default function SleepLogModal({
               value={quickLine}
               onChange={(e) => applyQuickLine(e.target.value)}
               placeholder="例：12/02 01:15a.m. 08:15a.m."
-              className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-xs text-slate-200 font-mono"
+              className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-200 font-mono focus:outline-none focus:border-indigo-400"
             />
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-3">
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs text-slate-400 mb-1">
               {formStatus === "in_progress" ? "入睡 / 記錄日期" : "起床日期"}
             </label>
@@ -330,18 +399,44 @@ export default function SleepLogModal({
               value={formDate}
               onChange={(e) => setFormDate(e.target.value)}
               required
-              className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100"
+              className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs text-slate-400 mb-1">類型</label>
             <select
               value={formStatus}
               onChange={(e) => {
-                setFormStatus(e.target.value as SleepStatus);
+                const nextStatus = e.target.value as SleepStatus;
+                const prevStatus = formStatus;
+                setFormStatus(nextStatus);
                 setAutoSwitchedFromEstimated(false);
+                if (nextStatus === "estimated") {
+                  setFormIsNap(false);
+                } else if (prevStatus === "estimated" && isDefaultEstimatedNote(formNote)) {
+                  setFormNote("");
+                }
+                if (
+                  editingLog?.status === "in_progress" &&
+                  prevStatus === "in_progress" &&
+                  nextStatus !== "in_progress"
+                ) {
+                  if (!wakeEditedByUserRef.current && editingLog.wake_at === null) {
+                    setFormWakeAt(roundToFiveMinutes(new Date()));
+                  }
+                  if (formDate === editingLog.wake_date) {
+                    const inferred = inferWakeDateForOvernightEdit(
+                      editingLog.wake_date,
+                      formSleepAt,
+                      getLocalDateString()
+                    );
+                    if (inferred !== formDate) {
+                      setFormDate(inferred);
+                    }
+                  }
+                }
               }}
-              className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100"
+              className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
             >
               {editingLog?.status === "in_progress" && (
                 <option value="in_progress">進行中 (尚未起床)</option>
@@ -366,7 +461,7 @@ export default function SleepLogModal({
                 <button
                   type="button"
                   onClick={fillWithNearbyAvg}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                  className="text-xs px-3 py-1.5 min-h-[36px] rounded-lg bg-[#151d30] border border-[#232e48] text-indigo-300 hover:text-indigo-200 cursor-pointer active:scale-95"
                 >
                   帶入該日前後 ±7 天平均
                 </button>
@@ -383,6 +478,7 @@ export default function SleepLogModal({
                   handleUserChangeSleepAt(roundToFiveMinutes(new Date()))
                 }
                 accent="indigo"
+                badgeText={isOvernightCross ? "跨夜 · 前一日" : null}
               />
               {formStatus !== "in_progress" && (
                 <TimePicker
@@ -400,20 +496,41 @@ export default function SleepLogModal({
             </div>
 
             {formStatus !== "in_progress" && (
-              <div className="flex items-center justify-between bg-[#0b101d] border border-[#232e48] rounded-xl px-3.5 py-2.5">
-                <span className="text-xs text-slate-400">自動計算睡眠時長</span>
-                <span className="text-sm font-bold text-teal-300 font-mono">
-                  {formatDurationChinese(previewDur)}
-                </span>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between bg-[#0b101d] border border-[#232e48] rounded-xl px-3.5 py-2.5">
+                  <span className="text-xs text-slate-400">自動計算睡眠時長</span>
+                  <span className="text-sm font-bold text-teal-300 font-mono">
+                    {formatDurationChinese(previewDur)}
+                  </span>
+                </div>
+                {previewDur === 0 && (
+                  <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+                    提醒：入睡與起床時間相同（0 分鐘），請確認是否需要調整。
+                  </div>
+                )}
+                {previewDur > 16 * 60 && (
+                  <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+                    提醒：本次計算睡眠時長超過 16 小時，請確認入睡／起床時間是否正確。
+                  </div>
+                )}
               </div>
             )}
 
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-2.5 py-1.5 min-h-[40px] text-xs sm:text-sm text-slate-300 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={formIsNap}
-                onChange={(e) => setFormIsNap(e.target.checked)}
-                className="accent-indigo-400"
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setFormIsNap(checked);
+                  if (checked && formStatus === "estimated") {
+                    setFormStatus("normal");
+                    if (isDefaultEstimatedNote(formNote)) {
+                      setFormNote("");
+                    }
+                  }
+                }}
+                className="w-4 h-4 accent-indigo-400"
               />
               標記為日間小睡 / 午睡（不計入夜眠平均）
             </label>
@@ -433,23 +550,31 @@ export default function SleepLogModal({
                 ? "例：飛機上"
                 : "例：室友打呼大失眠"
             }
-            className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2 text-sm text-slate-100"
+            className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
           />
         </div>
 
-        {existingMainOnFormDate && (
-          <div
-            className={`text-xs rounded-xl px-3 py-2 border ${
-              existingMainOnFormDate.status === "estimated"
-                ? "text-teal-200 bg-teal-500/10 border-teal-500/30"
-                : "text-amber-200 bg-amber-500/10 border-amber-500/30"
-            }`}
-          >
-            {existingMainOnFormDate.status === "estimated"
-              ? `提醒：${formDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
-              : `提醒：${formDate} 已有主要紀錄，儲存將新增為獨立紀錄（不會覆蓋原紀錄）。`}
-          </div>
-        )}
+        {existingMainOnFormDate &&
+          (!editingLog ||
+            (editingLog.status === "in_progress" &&
+              existingMainOnFormDate.status === "estimated") ||
+            willBlockDateMove) && (
+            <div
+              className={`text-xs rounded-xl px-3 py-2 border ${
+                willBlockDateMove
+                  ? "text-rose-200 bg-rose-500/10 border-rose-500/30"
+                  : existingMainOnFormDate.status === "estimated"
+                  ? "text-teal-200 bg-teal-500/10 border-teal-500/30"
+                  : "text-amber-200 bg-amber-500/10 border-amber-500/30"
+              }`}
+            >
+              {willBlockDateMove
+                ? `提醒：${formDate} 已有主要紀錄，無法直接改期覆蓋；請先刪除該日紀錄或改用新增。`
+                : existingMainOnFormDate.status === "estimated"
+                ? `提醒：${formDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
+                : `提醒：${formDate} 已有主要紀錄，儲存將新增為獨立紀錄（不會覆蓋原紀錄）。`}
+            </div>
+          )}
 
         {formError && (
           <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
@@ -457,18 +582,18 @@ export default function SleepLogModal({
           </div>
         )}
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex gap-2.5 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl bg-[#151d30] text-slate-300 text-sm font-semibold cursor-pointer"
+            className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-[#151d30] hover:bg-[#1b253d] text-slate-300 text-sm font-semibold cursor-pointer active:scale-[0.98]"
           >
             取消
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="flex-1 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+            className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer active:scale-[0.98]"
           >
             {saving ? "儲存中…" : "儲存"}
           </button>

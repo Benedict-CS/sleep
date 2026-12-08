@@ -18,8 +18,10 @@
 
 html,
 body {
+  background-color: var(--background);
   overflow-x: clip;
   max-width: 100%;
+  overscroll-behavior-y: contain;
 }
 
 body {
@@ -28,10 +30,6 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   min-height: 100vh;
   min-height: 100dvh;
-  padding-top: var(--safe-top);
-  padding-bottom: calc(var(--safe-bottom) + 4.5rem);
-  padding-left: var(--safe-left);
-  padding-right: var(--safe-right);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
@@ -45,8 +43,8 @@ input, textarea, select {
   touch-action: auto;
 }
 
-@media (max-width: 640px) {
-  input,
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
   select,
   textarea {
     font-size: 16px !important;

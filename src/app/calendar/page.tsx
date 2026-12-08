@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Edit3, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Edit3, Plus, Trash2 } from "lucide-react";
 import {
+  deleteSleepLog,
   getInstantCachedLogs,
   loadSleepLogs,
   saveSleepLog,
@@ -29,6 +30,7 @@ export default function CalendarPage() {
   // Quick add/edit modal state
   const [showForm, setShowForm] = useState(false);
   const [editingLog, setEditingLog] = useState<SleepLog | null>(null);
+  const actionBusyRef = useRef(false);
 
   const refresh = useCallback(async (force = false) => {
     try {
@@ -41,18 +43,24 @@ export default function CalendarPage() {
     }
   }, []);
 
-  const goToMonth = useCallback((delta: number) => {
-    setMonthKey((prev) => {
-      const next = shiftMonth(prev, delta);
+  const goToMonth = useCallback(
+    (delta: number) => {
+      const next = shiftMonth(monthKey, delta);
       const today = getLocalDateString();
+      setMonthKey(next);
       setSelectedDate(next === today.slice(0, 7) ? today : `${next}-01`);
-      return next;
-    });
-  }, []);
+    },
+    [monthKey]
+  );
 
   async function handleFillSelectedDate() {
+    if (actionBusyRef.current) return;
     const est = buildEstimatedLogForDate(selectedDate, logs);
     if (!est) return;
+    if (logs.some((l) => !l.deleted_at && l.id === est.id)) {
+      est.id = `sleep_${selectedDate}_est_${Date.now()}`;
+    }
+    actionBusyRef.current = true;
     setFilling(true);
     setError(null);
     try {
@@ -61,7 +69,23 @@ export default function CalendarPage() {
     } catch (err: any) {
       setError(err?.message || "補記失敗，請稍後再試");
     } finally {
+      actionBusyRef.current = false;
       setFilling(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (actionBusyRef.current) return;
+    if (!confirm("確定刪除這筆睡眠紀錄？")) return;
+    actionBusyRef.current = true;
+    setError(null);
+    try {
+      await deleteSleepLog(id, previewMode);
+      await refresh(true);
+    } catch (err: any) {
+      setError(err?.message || "刪除失敗");
+    } finally {
+      actionBusyRef.current = false;
     }
   }
 
@@ -117,6 +141,9 @@ export default function CalendarPage() {
     ? buildEstimatedLogForDate(selectedDate, logs)
     : null;
 
+  const currentToday = getLocalDateString();
+  const currentMonthKey = currentToday.slice(0, 7);
+
   return (
     <div className="space-y-4">
       {error && (
@@ -125,27 +152,40 @@ export default function CalendarPage() {
         </div>
       )}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <button
             onClick={() => goToMonth(-1)}
-            className="p-1.5 rounded-lg hover:bg-[#1a2238] text-slate-300 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] p-2 flex items-center justify-center rounded-xl hover:bg-[#1a2238] text-slate-300 cursor-pointer active:scale-95"
             aria-label="上個月"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
-          <h1 className="text-base font-bold font-mono text-slate-100">
-            {monthKey} 睡眠月曆
-          </h1>
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            <h1 className="text-base font-bold font-mono text-slate-100">
+              {monthKey} 睡眠月曆
+            </h1>
+            {monthKey !== currentMonthKey && (
+              <button
+                onClick={() => {
+                  setMonthKey(currentMonthKey);
+                  setSelectedDate(currentToday);
+                }}
+                className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+              >
+                回到本月
+              </button>
+            )}
+          </div>
           <button
             onClick={() => goToMonth(1)}
-            className="p-1.5 rounded-lg hover:bg-[#1a2238] text-slate-300 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] p-2 flex items-center justify-center rounded-xl hover:bg-[#1a2238] text-slate-300 cursor-pointer active:scale-95"
             aria-label="下個月"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-slate-500 font-semibold">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] text-slate-500 font-semibold">
           {["日", "一", "二", "三", "四", "五", "六"].map((w) => (
             <div key={w} className="py-1">
               {w}
@@ -153,7 +193,7 @@ export default function CalendarPage() {
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {cells.map((day, idx) => {
             if (!day) return <div key={`empty_${idx}`} />;
             const dateStr = `${monthKey}-${String(day).padStart(2, "0")}`;
@@ -195,12 +235,14 @@ export default function CalendarPage() {
               <button
                 key={dateStr}
                 onClick={() => setSelectedDate(dateStr)}
-                className={`rounded-xl border py-2 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${tone} ${
+                className={`min-h-[44px] sm:min-h-[54px] rounded-xl border py-2 sm:py-2.5 px-0.5 sm:px-1.5 flex flex-col items-center justify-center transition-all cursor-pointer active:scale-95 ${tone} ${
                   isSelected ? "ring-2 ring-white/80 scale-[1.03]" : ""
                 }`}
               >
-                <span className="text-xs font-mono font-bold">{day}</span>
-                <span className="text-[9px] font-mono mt-0.5 leading-none">
+                <span className="text-xs sm:text-sm font-mono font-bold leading-none">
+                  {day}
+                </span>
+                <span className="text-[9px] sm:text-[10px] font-mono mt-1 leading-none whitespace-nowrap">
                   {mainLog
                     ? mainLog.status === "special"
                       ? "特殊"
@@ -244,12 +286,12 @@ export default function CalendarPage() {
           <div className="text-xs font-mono font-bold text-indigo-300">
             {selectedDate} 紀錄明細
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
             {estimatedForSelected && (
               <button
                 onClick={handleFillSelectedDate}
                 disabled={filling}
-                className="px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-[11px] font-semibold hover:bg-indigo-500/25 disabled:opacity-50 cursor-pointer"
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 disabled:opacity-50 cursor-pointer active:scale-95"
               >
                 {filling ? "補記中…" : "以 ±7 天平均補記這天"}
               </button>
@@ -259,9 +301,9 @@ export default function CalendarPage() {
                 setEditingLog(null);
                 setShowForm(true);
               }}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] text-slate-200 hover:text-indigo-200 text-[11px] font-semibold cursor-pointer"
+              className="min-h-[38px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#151d30] border border-[#232e48] text-slate-200 hover:text-indigo-200 text-xs font-semibold cursor-pointer active:scale-95"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3.5 h-3.5" />
               新增紀錄
             </button>
           </div>
@@ -322,16 +364,25 @@ export default function CalendarPage() {
                   )}
                 </div>
 
-                <button
-                  onClick={() => {
-                    setEditingLog(l);
-                    setShowForm(true);
-                  }}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer shrink-0"
-                  aria-label="編輯"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => {
+                      setEditingLog(l);
+                      setShowForm(true);
+                    }}
+                    className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
+                    aria-label="編輯"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleDelete(l.id)}
+                    className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
+                    aria-label="刪除"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               {l.note && l.status !== "special" && (
                 <div className="text-slate-400">{l.note}</div>

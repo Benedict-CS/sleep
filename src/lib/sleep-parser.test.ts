@@ -252,6 +252,25 @@ assert.equal(reparsedNaps.length, 2);
 assert.equal(reparsedNaps[0].note, null);
 assert.equal(reparsedNaps[1].note, "教室趴睡");
 
+// 12. Nap listed before night sleep still yields canonical ID for night sleep, and arrow/dash separators parse cleanly
+const napFirstAndSeparators = `2026
+05/12 01:30p.m. 02:15p.m. 0hrs45mins [午睡]
+05/12 01:00a.m. → 08:00a.m.
+05/13 23:30 - 07:00`;
+const napFirstRes = parseSleepText(napFirstAndSeparators, 2026);
+assert.equal(napFirstRes.unparsed.length, 0);
+assert.equal(napFirstRes.specials.length, 0);
+assert.equal(napFirstRes.logs.length, 3);
+const may12Nap = napFirstRes.logs.find((l) => l.wake_date === "2026-05-12" && l.is_nap);
+const may12Main = napFirstRes.logs.find((l) => l.wake_date === "2026-05-12" && !l.is_nap);
+const may13Main = napFirstRes.logs.find((l) => l.wake_date === "2026-05-13");
+assert.equal(may12Nap?.id, "sleep_2026-05-12_nap_1");
+assert.equal(may12Main?.id, "sleep_2026-05-12");
+assert.equal(may12Main?.duration_min, 420);
+assert.equal(may13Main?.sleep_at, "23:30");
+assert.equal(may13Main?.wake_at, "07:00");
+assert.equal(may13Main?.duration_min, 450);
+
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
 );

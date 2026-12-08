@@ -181,7 +181,8 @@ export function parseSleepText(
   const rawLines = rawInput.split(/\r?\n/);
   let currentYear = defaultYear;
   let prevMonth: number | null = null;
-  const dateCounts = new Map<string, number>();
+  const mainDateCounts = new Map<string, number>();
+  const napDateCounts = new Map<string, number>();
   const seenSignatures = new Set<string>();
 
   const logs: SleepLog[] = [];
@@ -281,9 +282,9 @@ export function parseSleepText(
       continue;
     }
 
-    // Match two time tokens, optional duration token, optional trailing note
+    // Match two time tokens (separated by whitespace or arrow/dash/tilde), optional duration token, optional trailing note
     const sleepMatch = rest.match(
-      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)\s+(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s+(\d{1,2}hrs?\d{1,2}mins?))?(?:\s+(.+))?$/i
+      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s*(?:->|→|~|～|-)\s*|\s+)(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s+(\d{1,2}hrs?\d{1,2}mins?))?(?:\s+(.+))?$/i
     );
 
     if (sleepMatch) {
@@ -326,13 +327,19 @@ export function parseSleepText(
         }
         seenSignatures.add(sig);
 
-        const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
-        dateCounts.set(wakeDate, nextSeq);
         const id = isNap
-          ? `sleep_${wakeDate}_nap_${nextSeq}`
-          : nextSeq === 1
-          ? `sleep_${wakeDate}`
-          : `sleep_${wakeDate}_${nextSeq}`;
+          ? (() => {
+              const napSeq = (napDateCounts.get(wakeDate) || 0) + 1;
+              napDateCounts.set(wakeDate, napSeq);
+              return `sleep_${wakeDate}_nap_${napSeq}`;
+            })()
+          : (() => {
+              const mainSeq = (mainDateCounts.get(wakeDate) || 0) + 1;
+              mainDateCounts.set(wakeDate, mainSeq);
+              return mainSeq === 1
+                ? `sleep_${wakeDate}`
+                : `sleep_${wakeDate}_${mainSeq}`;
+            })();
 
         const durationMismatch =
           reportedDur !== null && reportedDur !== calcDur;
@@ -377,9 +384,9 @@ export function parseSleepText(
       }
     }
 
-    const nextSeq = (dateCounts.get(wakeDate) || 0) + 1;
-    dateCounts.set(wakeDate, nextSeq);
-    const id = nextSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${nextSeq}`;
+    const mainSeq = (mainDateCounts.get(wakeDate) || 0) + 1;
+    mainDateCounts.set(wakeDate, mainSeq);
+    const id = mainSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${mainSeq}`;
 
     // Otherwise treat as special day entry (e.g. "04/04 飛機上")
     const specialLog: SleepLog = {
