@@ -4,8 +4,8 @@ import {
   bedtimeToOffsetMinutes,
   buildEstimatedLogForDate,
   computeSleepStats,
+  formatSleepDateTimeRange,
   groupStatsByYear,
-  inferWakeDateForOvernightEdit,
   isValidDateYMD,
   offsetMinutesToTime,
 } from "./sleep-stats";
@@ -209,7 +209,7 @@ assert.equal(multiStats.avgDurationMin, 300);
 assert.equal(multiStats.goalMetCount, 1);
 assert.equal(multiStats.goalMetPct, 33);
 
-// 6. Date validation, day arithmetic, and overnight wake_date attribution
+// 6. Date validation, day arithmetic, and explicit overnight date ranges
 assert.equal(isValidDateYMD("2024-02-29"), true);
 assert.equal(isValidDateYMD("2025-02-29"), false);
 assert.equal(isValidDateYMD("2026-04-31"), false);
@@ -219,25 +219,21 @@ assert.equal(isValidDateYMD("invalid"), false);
 assert.equal(addDaysYMD("2026-12-31", 1), "2027-01-01");
 assert.equal(addDaysYMD("2024-02-28", 1), "2024-02-29");
 
-// Before-midnight sleep (23:30 on Dec 6) finished next morning (Dec 7) -> Dec 7
 assert.equal(
-  inferWakeDateForOvernightEdit("2026-12-06", "23:30", "2026-12-07"),
-  "2026-12-07"
+  formatSleepDateTimeRange({
+    wake_date: "2026-12-12",
+    sleep_at: "23:10",
+    wake_at: "06:45",
+  }),
+  "12/12 11:10p.m. → 12/13 06:45a.m."
 );
-// Year-end before-midnight sleep (23:30 on Dec 31) finished Jan 1 -> Jan 1
 assert.equal(
-  inferWakeDateForOvernightEdit("2026-12-31", "23:30", "2027-01-01"),
-  "2027-01-01"
-);
-// After-midnight sleep (01:00 on Dec 7) finished same morning (Dec 7) -> Dec 7
-assert.equal(
-  inferWakeDateForOvernightEdit("2026-12-07", "01:00", "2026-12-07"),
-  "2026-12-07"
-);
-// After-midnight sleep (01:00 on Dec 6) edited a day later -> stays Dec 6
-assert.equal(
-  inferWakeDateForOvernightEdit("2026-12-06", "01:00", "2026-12-07"),
-  "2026-12-06"
+  formatSleepDateTimeRange({
+    wake_date: "2026-12-12",
+    sleep_at: "02:05",
+    wake_at: "09:35",
+  }),
+  "12/12 02:05a.m. → 12/12 09:35a.m."
 );
 
 console.log("sleep-stats.test.ts: ALL PASSED");

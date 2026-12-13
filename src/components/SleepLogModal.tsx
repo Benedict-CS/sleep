@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { deleteSleepLog, saveSleepLog } from "@/lib/sleep-client";
+import {
+  deleteSleepLog,
+  getAuthHint,
+  saveSleepLog,
+} from "@/lib/sleep-client";
 import {
   calcDurationMinutes,
   formatDurationChinese,
@@ -11,11 +15,10 @@ import {
 } from "@/lib/sleep-parser";
 import {
   buildEstimatedLogForDate,
-  getLocalDateString,
-  inferWakeDateForOvernightEdit,
   isValidDateYMD,
   roundToFiveMinutes,
 } from "@/lib/sleep-stats";
+import { getSleepPreferences } from "@/lib/sleep-preferences";
 import type { SleepLog, SleepStatus } from "@/lib/types";
 import TimePicker from "@/components/TimePicker";
 
@@ -40,10 +43,14 @@ export default function SleepLogModal({
     () => editingLog?.wake_date || initialDate
   );
   const [formSleepAt, setFormSleepAt] = useState(
-    () => editingLog?.sleep_at || "01:15"
+    () =>
+      editingLog?.sleep_at ||
+      getSleepPreferences(getAuthHint()?.user).bedtime
   );
   const [formWakeAt, setFormWakeAt] = useState(
-    () => editingLog?.wake_at || "08:15"
+    () =>
+      editingLog?.wake_at ||
+      getSleepPreferences(getAuthHint()?.user).wakeTime
   );
   const [formStatus, setFormStatus] = useState<SleepStatus>(
     () => editingLog?.status || "normal"
@@ -392,7 +399,7 @@ export default function SleepLogModal({
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0">
             <label className="block text-xs text-slate-400 mb-1">
-              {formStatus === "in_progress" ? "入睡 / 記錄日期" : "起床日期"}
+              {formStatus === "in_progress" ? "入睡 / 記錄日期" : "睡眠日期"}
             </label>
             <input
               type="date"
@@ -423,16 +430,6 @@ export default function SleepLogModal({
                 ) {
                   if (!wakeEditedByUserRef.current && editingLog.wake_at === null) {
                     setFormWakeAt(roundToFiveMinutes(new Date()));
-                  }
-                  if (formDate === editingLog.wake_date) {
-                    const inferred = inferWakeDateForOvernightEdit(
-                      editingLog.wake_date,
-                      formSleepAt,
-                      getLocalDateString()
-                    );
-                    if (inferred !== formDate) {
-                      setFormDate(inferred);
-                    }
                   }
                 }
               }}
@@ -478,7 +475,7 @@ export default function SleepLogModal({
                   handleUserChangeSleepAt(roundToFiveMinutes(new Date()))
                 }
                 accent="indigo"
-                badgeText={isOvernightCross ? "跨夜 · 前一日" : null}
+                badgeText={isOvernightCross ? "起床於翌日" : null}
               />
               {formStatus !== "in_progress" && (
                 <TimePicker

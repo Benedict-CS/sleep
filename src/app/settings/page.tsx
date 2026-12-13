@@ -1,0 +1,142 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { ArrowRight, Check, Clock3, Settings } from "lucide-react";
+import {
+  fetchAuthState,
+  getAuthHint,
+  type AuthState,
+} from "@/lib/sleep-client";
+import {
+  getSleepPreferences,
+  saveSleepPreferences,
+  type SleepPreferences,
+} from "@/lib/sleep-preferences";
+
+export default function SettingsPage() {
+  const [auth, setAuth] = useState<AuthState | null>(() => getAuthHint());
+  const [preferences, setPreferences] = useState<SleepPreferences>(() =>
+    getSleepPreferences(auth?.user)
+  );
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthState()
+      .then((state) => {
+        if (!active) return;
+        setAuth(state);
+        setPreferences(getSleepPreferences(state.user));
+      })
+      .catch(() => {
+        if (active) setPreferences(getSleepPreferences(getAuthHint()?.user));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setSaveError(null);
+    try {
+      saveSleepPreferences(preferences, auth?.user);
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 1800);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : "設定儲存失敗，請檢查此裝置的儲存空間"
+      );
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4">
+        <h1 className="text-base font-bold text-slate-100 flex items-center gap-2">
+          <Settings className="w-4 h-4 text-indigo-300" />
+          設定
+        </h1>
+        <p className="text-xs text-slate-400 mt-1">
+          {auth?.user ? `帳號：${auth.user}` : "偏好設定只儲存在此裝置"}
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleSave}
+        className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-4"
+      >
+        <div>
+          <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+            <Clock3 className="w-4 h-4 text-indigo-300" />
+            預設睡眠時間
+          </h2>
+          <p className="text-[11px] text-slate-400 mt-1">
+            用於「記一筆睡眠」的預設值；「準備睡覺」仍會記錄按下當下的時間。
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs text-slate-400">
+            預設入睡時間
+            <input
+              type="time"
+              value={preferences.bedtime}
+              onChange={(e) =>
+                setPreferences((current) => ({
+                  ...current,
+                  bedtime: e.target.value,
+                }))
+              }
+              required
+              className="mt-1 w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+            />
+          </label>
+          <label className="block text-xs text-slate-400">
+            預設起床時間
+            <input
+              type="time"
+              value={preferences.wakeTime}
+              onChange={(e) =>
+                setPreferences((current) => ({
+                  ...current,
+                  wakeTime: e.target.value,
+                }))
+              }
+              required
+              className="mt-1 w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+            />
+          </label>
+        </div>
+
+        <button
+          type="submit"
+          className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-semibold cursor-pointer active:scale-[0.99]"
+        >
+          {saved ? <Check className="w-4 h-4" /> : null}
+          {saved ? "已儲存" : "儲存設定"}
+        </button>
+        {saveError && (
+          <p className="text-xs text-rose-300" role="alert">
+            {saveError}
+          </p>
+        )}
+      </form>
+
+      <Link
+        href="/import"
+        className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 flex items-center justify-between gap-3 hover:border-indigo-400/40"
+      >
+        <div>
+          <div className="text-sm font-bold text-slate-100">匯入與備份</div>
+          <div className="text-[11px] text-slate-400 mt-1">
+            歷史紀錄匯入、文字匯出與 JSON 備份
+          </div>
+        </div>
+        <ArrowRight className="w-4 h-4 text-indigo-300 shrink-0" />
+      </Link>
+    </div>
+  );
+}

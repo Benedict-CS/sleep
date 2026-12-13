@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+
+process.env.SLEEP_ACCOUNTS_JSON = JSON.stringify({
+  Benedict: "private-test-password",
+  Amigo: "separate-test-password",
+});
+process.env.AUTH_SESSION_SECRET = "test-session-signing-secret";
+
+async function run() {
+  const { signSessionToken, verifyCredentials, verifySessionToken } =
+    await import("./auth");
+
+  assert.deepEqual(verifyCredentials("Amigo", "separate-test-password"), {
+    valid: true,
+    user: "Amigo",
+  });
+  assert.deepEqual(verifyCredentials("amigo", "wrong-password"), {
+    valid: false,
+    error: "帳號或密碼錯誤",
+  });
+  assert.deepEqual(verifyCredentials("Unknown", "separate-test-password"), {
+    valid: false,
+    error: "帳號或密碼錯誤",
+  });
+
+  const token = signSessionToken("Amigo", false);
+  assert.equal(verifySessionToken(token), "Amigo");
+  process.env.SLEEP_ACCOUNTS_JSON = JSON.stringify({
+    Benedict: "private-test-password",
+  });
+  assert.equal(verifySessionToken(token), null);
+
+  console.log("auth.test.ts: ALL PASSED");
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -5,7 +5,43 @@ export const SESSION_COOKIE_NAME = "sleep_session";
 const VALID_USERNAME =
   process.env.SLEEP_USERNAME || process.env.WORKOUT_USERNAME || "Benedict";
 const VALID_PASSWORD =
-  process.env.SLEEP_PASSWORD || process.env.WORKOUT_PASSWORD || "108ac1033";
+  process.env.SLEEP_PASSWORD || process.env.WORKOUT_PASSWORD || "";
+
+export type CredentialCheck =
+  | { valid: true; user: string }
+  | { valid: false; error: string };
+
+function getConfiguredAccounts(): Map<string, { username: string; password: string }> {
+  const accountsJson = process.env.SLEEP_ACCOUNTS_JSON;
+  if (!accountsJson) {
+    return new Map([
+      [VALID_USERNAME.toLowerCase(), { username: VALID_USERNAME, password: VALID_PASSWORD }],
+    ]);
+  }
+
+  const accounts: unknown = JSON.parse(accountsJson);
+  if (!accounts || typeof accounts !== "object" || Array.isArray(accounts)) {
+    throw new Error("SLEEP_ACCOUNTS_JSON must be a JSON object of usernames and passwords");
+  }
+
+  const entries = Object.entries(accounts);
+  if (entries.length === 0) {
+    throw new Error("SLEEP_ACCOUNTS_JSON must contain non-empty usernames and passwords");
+  }
+
+  const configured = new Map<string, { username: string; password: string }>();
+  for (const [username, password] of entries) {
+    if (!username.trim() || typeof password !== "string" || !password) {
+      throw new Error("SLEEP_ACCOUNTS_JSON must contain non-empty usernames and passwords");
+    }
+    const key = username.toLowerCase();
+    if (configured.has(key)) {
+      throw new Error("SLEEP_ACCOUNTS_JSON usernames must be unique ignoring case");
+    }
+    configured.set(key, { username, password });
+  }
+  return configured;
+}
 
 function getSigningSecret(): string {
   const secret =
@@ -26,24 +62,21 @@ export function isAuthConfigured(): boolean {
   );
 }
 
-export function verifyCredentials(username: string, password: string): {
-  valid: boolean;
-  error?: string;
-} {
+export function verifyCredentials(
+  username: string,
+  password: string
+): CredentialCheck {
   const cleanUser = username.trim();
   const cleanPass = password.trim();
-  const isUserValid = cleanUser.toLowerCase() === VALID_USERNAME.toLowerCase();
-  const isPassValid = cleanPass === VALID_PASSWORD;
+  const account = getConfiguredAccounts().get(cleanUser.toLowerCase());
 
-  if (!isUserValid || !isPassValid) {
+  if (!account || !account.password || cleanPass !== account.password) {
     return {
       valid: false,
-      error: !isUserValid
-        ? `帳號不存在，請輸入正確的帳號 (${VALID_USERNAME})`
-        : "密碼錯誤，請重新確認",
+      error: "帳號或密碼錯誤",
     };
   }
-  return { valid: true };
+  return { valid: true, user: account.username };
 }
 
 export function signSessionToken(user: string, remember: boolean): string {
@@ -79,6 +112,7 @@ export function verifySessionToken(token: string | undefined | null): string | n
     const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (!decoded?.user || typeof decoded.exp !== "number") return null;
     if (decoded.exp < Date.now()) return null;
+    if (!getConfiguredAccounts().has(String(decoded.user).toLowerCase())) return null;
     return String(decoded.user);
   } catch {
     return null;
@@ -93,8 +127,4 @@ export async function getAuthenticatedUser(): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-export function getCanonicalUsername(): string {
-  return VALID_USERNAME;
 }

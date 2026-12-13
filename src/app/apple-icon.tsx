@@ -18,7 +18,12 @@ export default function AppleIcon() {
           border: "4px solid #818cf8",
         }}
       >
-        <span style={{ fontSize: "88px" }}>🌙</span>
+        <svg width="104" height="104" viewBox="0 0 104 104">
+          <circle cx="46" cy="54" r="34" fill="#c7d2fe" />
+          <circle cx="61" cy="39" r="32" fill="#080b14" />
+          <circle cx="75" cy="72" r="3" fill="#5eead4" />
+          <circle cx="30" cy="24" r="2" fill="#5eead4" />
+        </svg>
       </div>
     ),
     { ...size }
