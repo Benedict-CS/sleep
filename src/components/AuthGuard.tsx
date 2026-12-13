@@ -11,7 +11,7 @@ import {
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState | null>(null);
-  const [username, setUsername] = useState("Benedict");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +147,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
+                placeholder="輸入帳號"
                 className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
               />
             </div>
