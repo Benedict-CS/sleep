@@ -57,10 +57,23 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         authConfigured: true,
         supabaseConfigured: true,
       });
-      setError("登入已逾時，請重新登入");
+      setError("登入狀態已失效，請重新登入");
+    };
+    const onLoggedOut = () => {
+      setState({
+        authenticated: false,
+        user: null,
+        authConfigured: true,
+        supabaseConfigured: true,
+      });
+      setError(null);
     };
     window.addEventListener("sleep:auth_expired", onAuthExpired);
-    return () => window.removeEventListener("sleep:auth_expired", onAuthExpired);
+    window.addEventListener("sleep:logged_out", onLoggedOut);
+    return () => {
+      window.removeEventListener("sleep:auth_expired", onAuthExpired);
+      window.removeEventListener("sleep:logged_out", onLoggedOut);
+    };
   }, []);
 
   async function handleLogin(e: React.FormEvent) {

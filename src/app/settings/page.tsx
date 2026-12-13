@@ -35,7 +35,7 @@ export default function SettingsPage() {
     } finally {
       clearSleepClientCache();
       clearAuthHint();
-      window.dispatchEvent(new CustomEvent("sleep:auth_expired"));
+      window.dispatchEvent(new CustomEvent("sleep:logged_out"));
       router.replace("/");
     }
   }
