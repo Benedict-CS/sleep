@@ -13,14 +13,13 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState | null>(null);
   const [username, setUsername] = useState("Benedict");
   const [password, setPassword] = useState("");
-  const [remember, setRemember] = useState(true);
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function refresh(rememberPref?: boolean) {
+  async function refresh() {
     try {
-      const s = await fetchAuthState(rememberPref);
+      const s = await fetchAuthState();
       setState(s);
       setError(null);
     } catch {
@@ -71,24 +70,21 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ username, password, remember }),
+        body: JSON.stringify({ username, password }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data?.error || "登入失敗");
       } else {
-        const remembered =
-          typeof data?.remember === "boolean" ? data.remember : remember;
         setAuthHint(
           {
             authenticated: true,
             user: data?.user || username.trim() || "Benedict",
             authConfigured: true,
             supabaseConfigured: true,
-          },
-          remembered
+          }
         );
-        await refresh(remembered);
+        await refresh();
       }
     } catch {
       setError("網路連線異常，請重試");
@@ -180,15 +176,9 @@ export function AuthGuard({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            <label className="flex items-center gap-2.5 py-1.5 min-h-[40px] text-xs text-slate-300 select-none cursor-pointer">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-                className="w-4 h-4 rounded border-[#232e48] bg-[#080b14] accent-indigo-400"
-              />
-              記住此裝置 30 天
-            </label>
+            <p className="text-[11px] text-slate-400">
+              使用時會自動延長登入；手動登出或清除此裝置的瀏覽資料後才需重新登入。
+            </p>
           </div>
 
           {error && (

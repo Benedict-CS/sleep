@@ -10,6 +10,7 @@
 - **iOS / Android PWA**：支援 `manifest.json`、更新後清理舊版快取、離線時使用最近載入的頁面，並適配安全區。
 - **個別帳號資料**：不同登入帳號的雲端睡眠紀錄分開儲存；各帳號偏好設定按使用者分開保存在該裝置。
 - **帳號時間精度**：Benedict 的「帶入現在」及一鍵打卡仍四捨五入至 5 分鐘；Amigo 則保留裝置目前的分鐘，不做 5 分鐘取整。
+- **保持登入**：登入後使用安全、HttpOnly 的持續性 Cookie，並在每次使用時延長有效期；手動登出或清除瀏覽資料會結束登入。瀏覽器最長 Cookie 有效期為 400 天，閒置超過此期限需重新登入。
 
 ## 雲端設定步驟（共用 Workout Supabase）
 1. 前往 **Workout 的 Supabase Dashboard → SQL Editor**，依序執行 `001_sleep_init.sql`、`002_sleep_user_isolation.sql`。第二個 migration 將舊資料指派給 `Benedict`；若舊帳號名稱不同，先將 migration 中的 `Benedict` 換成舊帳號名稱再執行。
@@ -19,6 +20,7 @@
    - `AUTH_SESSION_SECRET`（長且隨機的私密值）
    - 單一登入可用 `SLEEP_USERNAME` / `SLEEP_PASSWORD`；多個登入使用 `SLEEP_ACCOUNTS_JSON` JSON 物件，例如 `{"Benedict":"密碼","Amigo":"另一組密碼"}`。不要把真實密碼提交到 Git。
    - `SLEEP_SEED_OWNER`（預設 `Benedict`；只有這個帳號會自動載入舊版內建種子紀錄）
+   - 密碼無法從系統讀回；忘記密碼時，在 `SLEEP_ACCOUNTS_JSON` 設定新密碼並重新部署即可重設。
 3. 儲存環境變數並部署。首次部署可在 repo 目錄登入並連結 Vercel 專案，再執行部署指令：
    ```sh
    npx vercel login

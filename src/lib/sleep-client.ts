@@ -116,49 +116,25 @@ export function getAuthHint(): AuthState | null {
   return null;
 }
 
-export function setAuthHint(auth: AuthState, remember?: boolean) {
+export function setAuthHint(auth: AuthState) {
   if (typeof window === "undefined") return;
   if (!auth.authenticated || !auth.authConfigured) {
     clearAuthHint();
     return;
   }
 
-  let useSessionStorage = false;
-  if (remember === false) {
-    useSessionStorage = true;
-  } else if (remember === true) {
-    useSessionStorage = false;
-  } else {
-    try {
-      const hasSession = sessionStorage.getItem(AUTH_HINT_KEY) === "1";
-      const hasLocal = localStorage.getItem(AUTH_HINT_KEY) === "1";
-      useSessionStorage = hasSession && !hasLocal;
-    } catch {}
-  }
-
-  if (useSessionStorage) {
-    try {
-      sessionStorage.setItem(AUTH_HINT_KEY, "1");
-      if (auth.user) sessionStorage.setItem(AUTH_USER_KEY, auth.user);
-    } catch {}
-    try {
-      localStorage.removeItem(AUTH_HINT_KEY);
-      localStorage.removeItem(AUTH_USER_KEY);
-    } catch {}
-  } else {
-    try {
-      localStorage.setItem(AUTH_HINT_KEY, "1");
-      if (auth.user) localStorage.setItem(AUTH_USER_KEY, auth.user);
-    } catch {}
-    try {
-      sessionStorage.removeItem(AUTH_HINT_KEY);
-      sessionStorage.removeItem(AUTH_USER_KEY);
-    } catch {}
-  }
+  try {
+    localStorage.setItem(AUTH_HINT_KEY, "1");
+    if (auth.user) localStorage.setItem(AUTH_USER_KEY, auth.user);
+  } catch {}
+  try {
+    sessionStorage.removeItem(AUTH_HINT_KEY);
+    sessionStorage.removeItem(AUTH_USER_KEY);
+  } catch {}
   syncCacheOwner();
 }
 
-export async function fetchAuthState(remember?: boolean): Promise<AuthState> {
+export async function fetchAuthState(): Promise<AuthState> {
   let res: Response;
   try {
     res = await fetch("/api/auth/me", {
@@ -173,7 +149,7 @@ export async function fetchAuthState(remember?: boolean): Promise<AuthState> {
     throw new Error(`驗證狀態取得失敗 (HTTP ${res.status})`);
   }
   const data = (await res.json()) as AuthState;
-  setAuthHint(data, remember);
+  setAuthHint(data);
   return data;
 }
 

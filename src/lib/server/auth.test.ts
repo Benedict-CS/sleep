@@ -23,8 +23,13 @@ async function run() {
     error: "帳號或密碼錯誤",
   });
 
-  const token = signSessionToken("Amigo", false);
+  const token = signSessionToken("Amigo");
   assert.equal(verifySessionToken(token), "Amigo");
+  const [payload] = token.split(".");
+  const expiration = JSON.parse(
+    Buffer.from(payload, "base64url").toString("utf8")
+  ).exp as number;
+  assert.ok(expiration - Date.now() > 399 * 24 * 60 * 60 * 1000);
   process.env.SLEEP_ACCOUNTS_JSON = JSON.stringify({
     Benedict: "private-test-password",
   });

@@ -2,6 +2,8 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 
 export const SESSION_COOKIE_NAME = "sleep_session";
+export const SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
+const SESSION_TTL_MS = SESSION_MAX_AGE_SECONDS * 1000;
 const VALID_USERNAME =
   process.env.SLEEP_USERNAME || process.env.WORKOUT_USERNAME || "Benedict";
 const VALID_PASSWORD =
@@ -79,12 +81,11 @@ export function verifyCredentials(
   return { valid: true, user: account.username };
 }
 
-export function signSessionToken(user: string, remember: boolean): string {
-  const ttlMs = remember ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+export function signSessionToken(user: string): string {
   const payload = Buffer.from(
     JSON.stringify({
       user,
-      exp: Date.now() + ttlMs,
+      exp: Date.now() + SESSION_TTL_MS,
     })
   ).toString("base64url");
   const sig = crypto
@@ -123,7 +124,17 @@ export async function getAuthenticatedUser(): Promise<string | null> {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    return verifySessionToken(token);
+    const user = verifySessionToken(token);
+    if (!user) return null;
+
+    cookieStore.set(SESSION_COOKIE_NAME, signSessionToken(user), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+    return user;
   } catch {
     return null;
   }

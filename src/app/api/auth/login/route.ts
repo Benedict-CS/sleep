@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   isAuthConfigured,
+  SESSION_MAX_AGE_SECONDS,
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifyCredentials,
@@ -21,8 +22,6 @@ export async function POST(req: Request) {
     const body = await req.json();
     const username = typeof body?.username === "string" ? body.username : "";
     const password = typeof body?.password === "string" ? body.password : "";
-    const remember = body?.remember !== false;
-
     const check = verifyCredentials(username, password);
     if (!check.valid) {
       return NextResponse.json(
@@ -32,9 +31,9 @@ export async function POST(req: Request) {
     }
 
     const user = check.user;
-    const token = signSessionToken(user, remember);
+    const token = signSessionToken(user);
     const res = NextResponse.json(
-      { success: true, user, remember },
+      { success: true, user },
       { headers: { "Cache-Control": "no-store" } }
     );
 
@@ -43,7 +42,7 @@ export async function POST(req: Request) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      ...(remember ? { maxAge: 60 * 60 * 24 * 30 } : {}),
+      maxAge: SESSION_MAX_AGE_SECONDS,
     });
 
     return res;
