@@ -216,16 +216,6 @@ export default function SleepLogModal({
             if (existingMain.id !== targetId) {
               idsToDeleteAfterSave.push(existingMain.id);
             }
-          } else if (
-            (editingLog.wake_date !== formDate ||
-              editingLog.is_nap ||
-              editingLog.status === "in_progress") &&
-            existingMain
-          ) {
-            setFormError(
-              `${formDate} 已有主要睡眠紀錄，無法直接改期覆蓋；請先刪除該日紀錄或改用新增。`
-            );
-            return;
           } else if (!existingMain) {
             const newCanonicalId = `sleep_${formDate}`;
             const canonicalTaken = logs.some(
@@ -340,19 +330,6 @@ export default function SleepLogModal({
             l.id !== editingLog?.id
         )
       : undefined;
-
-  const willBlockDateMove =
-    Boolean(
-      editingLog &&
-        existingMainOnFormDate &&
-        !(
-          editingLog.status === "in_progress" &&
-          existingMainOnFormDate.status === "estimated"
-        ) &&
-        (editingLog.wake_date !== formDate ||
-          editingLog.is_nap ||
-          editingLog.status === "in_progress")
-    );
 
   return (
     <div
@@ -535,7 +512,7 @@ export default function SleepLogModal({
                 }}
                 className="w-4 h-4 accent-indigo-400"
               />
-              標記為日間小睡 / 午睡（不計入夜眠平均）
+              標記為日間小睡 / 午睡（不計入夜眠平均；同日多段夜眠請勿勾選）
             </label>
           </>
         )}
@@ -560,24 +537,19 @@ export default function SleepLogModal({
         {existingMainOnFormDate &&
           (!editingLog ||
             (editingLog.status === "in_progress" &&
-              existingMainOnFormDate.status === "estimated") ||
-            willBlockDateMove) && (
-            <div
-              className={`text-xs rounded-xl px-3 py-2 border ${
-                willBlockDateMove
-                  ? "text-rose-200 bg-rose-500/10 border-rose-500/30"
-                  : existingMainOnFormDate.status === "estimated"
-                  ? "text-teal-200 bg-teal-500/10 border-teal-500/30"
-                  : "text-amber-200 bg-amber-500/10 border-amber-500/30"
-              }`}
-            >
-              {willBlockDateMove
-                ? `提醒：${formDate} 已有主要紀錄，無法直接改期覆蓋；請先刪除該日紀錄或改用新增。`
-                : existingMainOnFormDate.status === "estimated"
-                ? `提醒：${formDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
-                : `提醒：${formDate} 已有主要紀錄，儲存將新增為獨立紀錄（不會覆蓋原紀錄）。`}
-            </div>
-          )}
+              existingMainOnFormDate.status === "estimated")) && (
+          <div
+            className={`text-xs rounded-xl px-3 py-2 border ${
+              existingMainOnFormDate.status === "estimated"
+                ? "text-teal-200 bg-teal-500/10 border-teal-500/30"
+                : "text-amber-200 bg-amber-500/10 border-amber-500/30"
+            }`}
+          >
+            {existingMainOnFormDate.status === "estimated"
+              ? `提醒：${formDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
+              : `提醒：${formDate} 已有主要紀錄；這筆會保留為同日的另一段睡眠，不會覆蓋原紀錄。`}
+          </div>
+        )}
 
         {formError && (
           <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
