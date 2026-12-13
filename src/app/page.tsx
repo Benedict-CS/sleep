@@ -28,6 +28,7 @@ import {
 } from "@/lib/sleep-parser";
 import {
   computeSleepStats,
+  formatSleepDateTimeRange,
   getLocalDateString,
   offsetMinutesToTime,
   roundToFiveMinutes,
@@ -159,6 +160,7 @@ export default function HomePage() {
     setSaving(true);
     try {
       const today = getLocalDateString();
+      const sleepDate = liveLog.wake_date || today;
       const wakeTime = roundToFiveMinutes(new Date());
       const sleepAt = liveLog.sleep_at || "01:00";
       const dur = calcDurationMinutes(sleepAt, wakeTime);
@@ -169,7 +171,7 @@ export default function HomePage() {
       const idsToDeleteAfterSave: string[] = [];
 
       if (isNap) {
-        targetId = `sleep_${today}_nap_${Date.now()}`;
+        targetId = `sleep_${sleepDate}_nap_${Date.now()}`;
         if (liveLog.id !== targetId) {
           idsToDeleteAfterSave.push(liveLog.id);
         }
@@ -179,9 +181,9 @@ export default function HomePage() {
             !l.deleted_at &&
             !l.is_nap &&
             l.status !== "in_progress" &&
-            l.wake_date === today
+            l.wake_date === sleepDate
         );
-        const canonicalId = `sleep_${today}`;
+        const canonicalId = `sleep_${sleepDate}`;
 
         if (existingMain && existingMain.status === "estimated") {
           const canonicalTaken = logs.some(
@@ -216,9 +218,9 @@ export default function HomePage() {
       const completed: SleepLog = {
         ...liveLog,
         id: targetId,
-        wake_date: today,
-        month_key: today.slice(0, 7),
-        year: parseInt(today.slice(0, 4), 10),
+        wake_date: sleepDate,
+        month_key: sleepDate.slice(0, 7),
+        year: parseInt(sleepDate.slice(0, 4), 10),
         wake_at: wakeTime,
         duration_min: dur,
         status: "normal",
@@ -235,7 +237,7 @@ export default function HomePage() {
           await deleteSleepLog(delId, previewMode);
         }
       }
-      setMonthKey(today.slice(0, 7));
+      setMonthKey(sleepDate.slice(0, 7));
       await refresh(true);
     } catch (err: any) {
       setError(err?.message || "完成起床紀錄失敗");
@@ -537,20 +539,21 @@ export default function HomePage() {
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-slate-200">
-                        {log.wake_date.slice(5).replace("-", "/")}
-                      </span>
                       {log.status === "special" ? (
-                        <span
-                          className={`text-[11px] px-2 py-0.5 rounded-full border ${badgeColor}`}
-                        >
-                          {log.note || "特殊紀錄"}
-                        </span>
+                        <>
+                          <span className="font-mono text-xs font-bold text-slate-200">
+                            {log.wake_date.slice(5).replace("-", "/")}
+                          </span>
+                          <span
+                            className={`text-[11px] px-2 py-0.5 rounded-full border ${badgeColor}`}
+                          >
+                            {log.note || "特殊紀錄"}
+                          </span>
+                        </>
                       ) : (
                         <>
                           <span className="font-mono text-xs text-slate-300">
-                            {log.sleep_at ? formatTimeAMPM(log.sleep_at) : "--"} →{" "}
-                            {log.wake_at ? formatTimeAMPM(log.wake_at) : "--"}
+                            {formatSleepDateTimeRange(log)}
                           </span>
                           <span
                             className={`font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full border ${badgeColor}`}

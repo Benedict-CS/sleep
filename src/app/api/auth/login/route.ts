@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import {
-  getCanonicalUsername,
   isAuthConfigured,
   SESSION_COOKIE_NAME,
   signSessionToken,
@@ -32,7 +31,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const user = getCanonicalUsername();
+    const user = check.user;
     const token = signSessionToken(user, remember);
     const res = NextResponse.json(
       { success: true, user, remember },

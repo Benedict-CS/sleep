@@ -1,24 +1,16 @@
-const CACHE_NAME = "sleep-pwa-v10";
+const CACHE_NAME = "sleep-pwa-v11";
 const PRECACHE_URLS = [
-  "/",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/apple-touch-icon.png",
   "/icons/favicon-32.png",
-  "/calendar",
-  "/analytics",
-  "/import",
 ];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_URLS).catch((err) => {
-        console.warn("Precache failed for some assets:", err);
-      });
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
   );
 });
 
@@ -26,15 +18,15 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((cacheNames) => {
-        return Promise.all(
-          cacheNames.map((name) => {
-            if (name !== CACHE_NAME) {
-              return caches.delete(name);
-            }
-          })
-        );
-      })
+      .then((cacheNames) =>
+        Promise.all(
+          cacheNames
+            .filter(
+              (name) => name.startsWith("sleep-pwa-") && name !== CACHE_NAME
+            )
+            .map((name) => caches.delete(name))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });
@@ -45,75 +37,59 @@ self.addEventListener("fetch", (event) => {
 
   if (
     request.method !== "GET" ||
-    url.origin !== location.origin ||
-    url.pathname.startsWith("/api/")
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    request.headers.get("RSC") === "1" ||
+    url.searchParams.has("_rsc")
   ) {
     return;
   }
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  if (
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname === "/manifest.json"
+  ) {
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) return cachedResponse;
-        return fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse.status === 200) {
-              const responseToCache = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, responseToCache);
-              });
+      caches.match(request).then(
+        (cachedResponse) =>
+          cachedResponse ||
+          fetch(request).then((response) => {
+            if (response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
             }
-            return networkResponse;
+            return response;
           })
-          .catch(() => new Response("", { status: 503, statusText: "Offline" }));
-      })
+      )
     );
     return;
   }
 
-  const isRSC = request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
-  const cleanUrl = new URL(url.href);
-  cleanUrl.searchParams.delete("_rsc");
-  const rscFallbackKey = `${cleanUrl.origin}${cleanUrl.pathname}${
-    cleanUrl.search ? `${cleanUrl.search}&` : "?"
-  }__sw_rsc=1`;
+  if (request.mode !== "navigate") return;
 
+  const pageKey = new Request(`${url.origin}${url.pathname}`);
   event.respondWith(
     fetch(request)
-      .then((networkResponse) => {
-        if (networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
-          const rscCopy = isRSC ? networkResponse.clone() : null;
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseToCache);
-            if (rscCopy) {
-              cache.put(rscFallbackKey, rscCopy);
-            }
-          });
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(pageKey, copy));
         }
-        return networkResponse;
+        return response;
       })
       .catch(async () => {
-        const cachedResponse = await caches.match(request);
-        if (cachedResponse) return cachedResponse;
+        const cachedPage = await caches.match(pageKey);
+        if (cachedPage) return cachedPage;
 
-        if (isRSC) {
-          const rscCached =
-            (await caches.match(rscFallbackKey)) ||
-            (await caches.match(cleanUrl.toString())) ||
-            (await caches.match(url.pathname));
-          if (rscCached) return rscCached;
-        }
+        const appShell = await caches.match("/");
+        if (appShell) return appShell;
 
-        if (request.mode === "navigate") {
-          const pageMatch =
-            (await caches.match(cleanUrl.toString())) ||
-            (await caches.match(url.pathname)) ||
-            (await caches.match("/"));
-          if (pageMatch) return pageMatch;
-        }
-
-        return new Response("離線狀態", { status: 503, statusText: "Offline" });
+        return new Response("離線狀態，請連線後重試。", {
+          status: 503,
+          statusText: "Offline",
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
       })
   );
 });

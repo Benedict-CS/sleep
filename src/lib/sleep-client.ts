@@ -1,7 +1,8 @@
 import type { SleepLog } from "./types";
 
 const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v3";
-const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v2";
+const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v3";
+const LEGACY_CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v2";
 const AUTH_HINT_KEY = "sleep_auth_ok_v1";
 const AUTH_USER_KEY = "sleep_auth_user_v1";
 
@@ -19,6 +20,34 @@ let mutationEpoch = 0;
 let latestLoadSeq = 0;
 let inFlightLoad: Promise<{ logs: SleepLog[]; previewMode: boolean }> | null = null;
 let inFlightEpoch = -1;
+let cachedOwner: string | null = null;
+
+function getCurrentOwner(): string {
+  return getAuthHint()?.user || "preview";
+}
+
+function syncCacheOwner(): string {
+  const owner = getCurrentOwner();
+  if (cachedOwner !== owner) {
+    mutationEpoch++;
+    latestLoadSeq++;
+    inFlightLoad = null;
+    cachedLogs = null;
+    cachedMaxUpdatedAt = null;
+    cachedAt = 0;
+    cachedOwner = owner;
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem(LEGACY_CLOUD_CACHE_KEY);
+      } catch {}
+    }
+  }
+  return owner;
+}
+
+function getCloudCacheKey(): string {
+  return `${CLOUD_CACHE_KEY}:${encodeURIComponent(syncCacheOwner())}`;
+}
 
 export function notifySleepDataChanged() {
   cachedAt = 0;
@@ -56,7 +85,8 @@ export function clearSleepClientCache() {
   cachedAt = 0;
   if (typeof window !== "undefined") {
     try {
-      localStorage.removeItem(CLOUD_CACHE_KEY);
+      localStorage.removeItem(getCloudCacheKey());
+      localStorage.removeItem(LEGACY_CLOUD_CACHE_KEY);
     } catch {}
   }
 }
@@ -125,6 +155,7 @@ export function setAuthHint(auth: AuthState, remember?: boolean) {
       sessionStorage.removeItem(AUTH_USER_KEY);
     } catch {}
   }
+  syncCacheOwner();
 }
 
 export async function fetchAuthState(remember?: boolean): Promise<AuthState> {
@@ -184,7 +215,7 @@ function computeMaxUpdatedAt(logs: SleepLog[], prev?: string | null): string | n
 function readCloudCache(): { logs: SleepLog[]; maxUpdatedAt: string } | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(CLOUD_CACHE_KEY);
+    const raw = localStorage.getItem(getCloudCacheKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (
@@ -202,7 +233,7 @@ function writeCloudCache(logs: SleepLog[], maxUpdatedAt: string | null) {
   if (typeof window === "undefined" || !maxUpdatedAt) return;
   try {
     localStorage.setItem(
-      CLOUD_CACHE_KEY,
+      getCloudCacheKey(),
       JSON.stringify({ logs, maxUpdatedAt })
     );
   } catch {}
@@ -218,6 +249,7 @@ function sortActiveLogs(logs: SleepLog[]): SleepLog[] {
  * 同步讀取記憶體或本機快取，讓頁面與分頁切換在 0ms 即時渲染不閃爍
  */
 export function getInstantCachedLogs(): SleepLog[] {
+  syncCacheOwner();
   if (cachedLogs && cachedLogs.length > 0) return cachedLogs;
   const disk = readCloudCache();
   if (disk && disk.logs.length > 0) {
@@ -235,6 +267,7 @@ export async function loadSleepLogs(
   logs: SleepLog[];
   previewMode: boolean;
 }> {
+  syncCacheOwner();
   const now = Date.now();
   if (!force && cachedLogs && now - cachedAt < 30_000) {
     return { logs: cachedLogs, previewMode: false };

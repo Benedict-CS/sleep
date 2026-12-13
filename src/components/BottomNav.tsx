@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, FileUp, Moon, TrendingUp } from "lucide-react";
+import { CalendarDays, Moon, Settings, TrendingUp } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "睡眠日誌", icon: Moon },
   { href: "/calendar", label: "歷史月曆", icon: CalendarDays },
   { href: "/analytics", label: "作息分析", icon: TrendingUp },
-  { href: "/import", label: "匯入備份", icon: FileUp },
+  { href: "/settings", label: "設定", icon: Settings },
 ];
 
 export function BottomNav() {

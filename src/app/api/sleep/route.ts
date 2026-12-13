@@ -39,6 +39,7 @@ export async function GET(req: Request) {
       let query = supabase
         .from("sleep_logs")
         .select(SELECT_COLUMNS)
+        .eq("user_id", user)
         .order("wake_date", { ascending: false })
         .order("id", { ascending: true })
         .range(offset, offset + PAGE_SIZE - 1);
@@ -64,7 +65,8 @@ export async function GET(req: Request) {
       if (!since && offset === 0 && page.length === 0 && !seedAttempted) {
         const { count: existingTotalCount, error: countErr } = await supabase
           .from("sleep_logs")
-          .select("id", { count: "exact", head: true });
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user);
 
         if (countErr) {
           return NextResponse.json(
@@ -73,13 +75,23 @@ export async function GET(req: Request) {
           );
         }
 
-        if (typeof existingTotalCount === "number" && existingTotalCount === 0) {
+        const seedOwner =
+          process.env.SLEEP_SEED_OWNER ||
+          process.env.SLEEP_USERNAME ||
+          "Benedict";
+        if (
+          user.toLowerCase() === seedOwner.toLowerCase() &&
+          typeof existingTotalCount === "number" &&
+          existingTotalCount === 0
+        ) {
           const seedLogs = getSeedSleepLogs();
           for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
-            const chunk = seedLogs.slice(i, i + CHUNK_SIZE);
+            const chunk = seedLogs
+              .slice(i, i + CHUNK_SIZE)
+              .map((log) => ({ ...log, user_id: user }));
             const { error: seedErr } = await supabase
               .from("sleep_logs")
-              .upsert(chunk, { onConflict: "id" });
+              .upsert(chunk, { onConflict: "user_id,id" });
             if (seedErr) {
               return NextResponse.json(
                 { error: `自動匯入種子資料失敗: ${seedErr.message}` },
@@ -142,6 +154,7 @@ export async function POST(req: Request) {
       }
       const payload = {
         ...log,
+        user_id: user,
         month_key: log.wake_date.slice(0, 7),
         year: parseInt(log.wake_date.slice(0, 4), 10),
         updated_at: now,
@@ -149,7 +162,7 @@ export async function POST(req: Request) {
       };
       const { error } = await supabase
         .from("sleep_logs")
-        .upsert(payload, { onConflict: "id" });
+        .upsert(payload, { onConflict: "user_id,id" });
 
       if (error) {
         return NextResponse.json(
@@ -183,6 +196,7 @@ export async function POST(req: Request) {
       for (let i = 0; i < logs.length; i += CHUNK_SIZE) {
         const chunk = logs.slice(i, i + CHUNK_SIZE).map((l) => ({
           ...l,
+          user_id: user,
           month_key: l.wake_date.slice(0, 7),
           year: parseInt(l.wake_date.slice(0, 4), 10),
           updated_at: now,
@@ -190,7 +204,7 @@ export async function POST(req: Request) {
         }));
         const { error } = await supabase
           .from("sleep_logs")
-          .upsert(chunk, { onConflict: "id" });
+          .upsert(chunk, { onConflict: "user_id,id" });
         if (error) {
           return NextResponse.json(
             { error: `批次匯入失敗 (第 ${i + 1} 筆起): ${error.message}` },
@@ -210,6 +224,7 @@ export async function POST(req: Request) {
       const { error } = await supabase
         .from("sleep_logs")
         .update({ deleted_at: now, updated_at: now })
+        .eq("user_id", user)
         .eq("id", id);
 
       if (error) {

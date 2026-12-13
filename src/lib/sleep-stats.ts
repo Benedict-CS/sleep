@@ -1,4 +1,8 @@
-import { calcDurationMinutes, timeToMinutes } from "./sleep-parser";
+import {
+  calcDurationMinutes,
+  formatTimeAMPM,
+  timeToMinutes,
+} from "./sleep-parser";
 import type { SleepLog, SleepStatsSummary } from "./types";
 
 /**
@@ -70,29 +74,18 @@ export function addDaysYMD(ymd: string, deltaDays: number): string {
   ).padStart(2, "0")}`;
 }
 
-/**
- * When converting an overnight in-progress log (e.g. started 23:30 on Dec 6) into a
- * completed log on the following morning (Dec 7), attribute wake_date to Dec 7.
- * If sleep started after midnight (e.g. 01:00 on Dec 7), sleepDate is already Dec 7.
- */
-export function inferWakeDateForOvernightEdit(
-  sleepDate: string,
-  sleepAt: string,
-  todayDate: string
+export function formatSleepDateTimeRange(
+  log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at">
 ): string {
-  if (!isValidDateYMD(sleepDate)) {
-    return isValidDateYMD(todayDate) ? todayDate : sleepDate;
-  }
-  if (!isValidDateYMD(todayDate) || sleepDate === todayDate) {
-    return sleepDate;
-  }
-  if (
-    todayDate === addDaysYMD(sleepDate, 1) &&
-    bedtimeToOffsetMinutes(sleepAt) < 0
-  ) {
-    return todayDate;
-  }
-  return sleepDate;
+  if (!log.sleep_at || !log.wake_at) return "";
+  const wakeDate =
+    timeToMinutes(log.sleep_at) > timeToMinutes(log.wake_at)
+      ? addDaysYMD(log.wake_date, 1)
+      : log.wake_date;
+  const label = (date: string) => date.slice(5).replace("-", "/");
+  return `${label(log.wake_date)} ${formatTimeAMPM(log.sleep_at)} → ${label(
+    wakeDate
+  )} ${formatTimeAMPM(log.wake_at)}`;
 }
 
 /**
