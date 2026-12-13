@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   deleteSleepLog,
+  getAuthHint,
   getInstantCachedLogs,
   loadSleepLogs,
   saveSleepLog,
@@ -31,7 +32,7 @@ import {
   formatSleepDateTimeRange,
   getLocalDateString,
   offsetMinutesToTime,
-  roundToFiveMinutes,
+  roundCurrentTimeForUser,
 } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
@@ -128,7 +129,7 @@ export default function HomePage() {
     setSaving(true);
     try {
       const today = getLocalDateString();
-      const nowTime = roundToFiveMinutes(new Date());
+      const nowTime = roundCurrentTimeForUser(new Date(), getAuthHint()?.user);
       const nowIso = new Date().toISOString();
       const log: SleepLog = {
         id: `sleep_live_${Date.now()}`,
@@ -161,7 +162,7 @@ export default function HomePage() {
     try {
       const today = getLocalDateString();
       const sleepDate = liveLog.wake_date || today;
-      const wakeTime = roundToFiveMinutes(new Date());
+      const wakeTime = roundCurrentTimeForUser(new Date(), getAuthHint()?.user);
       const sleepAt = liveLog.sleep_at || "01:00";
       const dur = calcDurationMinutes(sleepAt, wakeTime);
       const isNap = asNap || Boolean(liveLog.is_nap);

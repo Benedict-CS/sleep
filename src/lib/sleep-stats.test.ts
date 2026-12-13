@@ -8,6 +8,7 @@ import {
   groupStatsByYear,
   isValidDateYMD,
   offsetMinutesToTime,
+  roundCurrentTimeForUser,
 } from "./sleep-stats";
 import { getSeedSleepLogs } from "./sleep-seed";
 import type { SleepLog } from "./types";
@@ -16,6 +17,9 @@ import type { SleepLog } from "./types";
 assert.equal(bedtimeToOffsetMinutes("23:30"), -30);
 assert.equal(bedtimeToOffsetMinutes("01:30"), 90);
 assert.equal(offsetMinutesToTime((-30 + 90) / 2), "00:30");
+const exactNow = new Date(2026, 11, 12, 23, 13);
+assert.equal(roundCurrentTimeForUser(exactNow, "Amigo"), "23:13");
+assert.equal(roundCurrentTimeForUser(exactNow, "Benedict"), "23:15");
 
 // 2. Stats aggregation (excludes special & naps from nightly average)
 const logs: SleepLog[] = [

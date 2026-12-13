@@ -16,7 +16,7 @@ import {
 import {
   buildEstimatedLogForDate,
   isValidDateYMD,
-  roundToFiveMinutes,
+  roundCurrentTimeForUser,
 } from "@/lib/sleep-stats";
 import { getSleepPreferences } from "@/lib/sleep-preferences";
 import type { SleepLog, SleepStatus } from "@/lib/types";
@@ -429,7 +429,9 @@ export default function SleepLogModal({
                   nextStatus !== "in_progress"
                 ) {
                   if (!wakeEditedByUserRef.current && editingLog.wake_at === null) {
-                    setFormWakeAt(roundToFiveMinutes(new Date()));
+                    setFormWakeAt(
+                      roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
+                    );
                   }
                 }
               }}
@@ -472,7 +474,9 @@ export default function SleepLogModal({
                 stepMinutes={5}
                 quickActionLabel="帶入現在"
                 onQuickAction={() =>
-                  handleUserChangeSleepAt(roundToFiveMinutes(new Date()))
+                  handleUserChangeSleepAt(
+                    roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
+                  )
                 }
                 accent="indigo"
                 badgeText={isOvernightCross ? "起床於翌日" : null}
@@ -485,7 +489,9 @@ export default function SleepLogModal({
                   stepMinutes={5}
                   quickActionLabel="帶入現在"
                   onQuickAction={() =>
-                    handleUserChangeWakeAt(roundToFiveMinutes(new Date()))
+                    handleUserChangeWakeAt(
+                      roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
+                    )
                   }
                   accent="indigo"
                 />

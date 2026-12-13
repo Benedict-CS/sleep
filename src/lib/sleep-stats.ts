@@ -44,6 +44,15 @@ export function roundToFiveMinutes(date: Date): string {
   return offsetMinutesToTime(roundMinutesToFive(total));
 }
 
+export function roundCurrentTimeForUser(date: Date, user?: string | null): string {
+  if (user?.toLowerCase() === "amigo") {
+    return `${String(date.getHours()).padStart(2, "0")}:${String(
+      date.getMinutes()
+    ).padStart(2, "0")}`;
+  }
+  return roundToFiveMinutes(date);
+}
+
 export function getLocalDateString(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
