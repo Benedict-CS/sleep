@@ -1,4 +1,4 @@
-const CACHE_NAME = "sleep-pwa-v11";
+const CACHE_NAME = "sleep-pwa-v12";
 const PRECACHE_URLS = [
   "/manifest.json",
   "/icons/icon-192.png",
@@ -61,6 +61,12 @@ self.addEventListener("fetch", (event) => {
             }
             return response;
           })
+      ).catch(
+        () =>
+          new Response("", {
+            status: 503,
+            statusText: "Offline",
+          })
       )
     );
     return;
@@ -68,23 +74,9 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode !== "navigate") return;
 
-  const pageKey = new Request(`${url.origin}${url.pathname}`);
   event.respondWith(
     fetch(request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(pageKey, copy));
-        }
-        return response;
-      })
       .catch(async () => {
-        const cachedPage = await caches.match(pageKey);
-        if (cachedPage) return cachedPage;
-
-        const appShell = await caches.match("/");
-        if (appShell) return appShell;
-
         return new Response("離線狀態，請連線後重試。", {
           status: 503,
           statusText: "Offline",

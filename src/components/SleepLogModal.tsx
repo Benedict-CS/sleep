@@ -14,6 +14,8 @@ import {
   timeToMinutes,
 } from "@/lib/sleep-parser";
 import {
+  getSleepDateForLog,
+  getWakeDateForSleep,
   buildEstimatedLogForDate,
   isValidDateYMD,
   roundCurrentTimeForUser,
@@ -40,7 +42,7 @@ export default function SleepLogModal({
   onSaved,
 }: SleepLogModalProps) {
   const [formDate, setFormDate] = useState(
-    () => editingLog?.wake_date || initialDate
+    () => (editingLog ? getSleepDateForLog(editingLog) : initialDate)
   );
   const [formSleepAt, setFormSleepAt] = useState(
     () =>
@@ -110,7 +112,8 @@ export default function SleepLogModal({
 
   function fillWithNearbyAvg() {
     setFormError(null);
-    const est = buildEstimatedLogForDate(formDate, logs);
+    const targetDate = getWakeDateForSleep(formDate, formSleepAt, formWakeAt);
+    const est = buildEstimatedLogForDate(targetDate, logs);
     if (!est) {
       setFormError("目前尚無實測夜眠紀錄可供計算平均補記");
       return;
@@ -130,7 +133,7 @@ export default function SleepLogModal({
     const parsed = parseSleepText(val, year);
     const first = parsed.logs[0];
     if (first) {
-      setFormDate(first.wake_date);
+      setFormDate(getSleepDateForLog(first));
       setAutoSwitchedFromEstimated(false);
       if (first.status === "special") {
         setFormStatus("special");
@@ -161,6 +164,10 @@ export default function SleepLogModal({
       const isSpecial = formStatus === "special";
       const isInProgress = formStatus === "in_progress";
       const effectiveIsNap = isSpecial ? false : formIsNap;
+      const recordDate =
+        isSpecial || isInProgress
+          ? formDate
+          : getWakeDateForSleep(formDate, formSleepAt, formWakeAt);
       const dur =
         isSpecial || isInProgress
           ? null
@@ -178,7 +185,7 @@ export default function SleepLogModal({
 
         if (effectiveIsNap) {
           if (wasCanonical) {
-            targetId = `sleep_${formDate}_nap_${Date.now()}`;
+            targetId = `sleep_${recordDate}_nap_${Date.now()}`;
             idsToDeleteAfterSave.push(editingLog.id);
           } else {
             targetId = editingLog.id;
@@ -191,7 +198,7 @@ export default function SleepLogModal({
               !l.deleted_at &&
               !l.is_nap &&
               l.status !== "in_progress" &&
-              l.wake_date === formDate &&
+              l.wake_date === recordDate &&
               l.id !== editingLog.id
           );
 
@@ -200,7 +207,7 @@ export default function SleepLogModal({
             existingMain &&
             existingMain.status === "estimated"
           ) {
-            const newCanonicalId = `sleep_${formDate}`;
+            const newCanonicalId = `sleep_${recordDate}`;
             const canonicalTaken = logs.some(
               (l) =>
                 !l.deleted_at &&
@@ -217,7 +224,7 @@ export default function SleepLogModal({
               idsToDeleteAfterSave.push(existingMain.id);
             }
           } else if (!existingMain) {
-            const newCanonicalId = `sleep_${formDate}`;
+            const newCanonicalId = `sleep_${recordDate}`;
             const canonicalTaken = logs.some(
               (l) =>
                 !l.deleted_at &&
@@ -241,17 +248,17 @@ export default function SleepLogModal({
           }
         }
       } else if (effectiveIsNap) {
-        targetId = `sleep_${formDate}_nap_${Date.now()}`;
+        targetId = `sleep_${recordDate}_nap_${Date.now()}`;
       } else {
         const existingMain = logs.find(
           (l) =>
             !l.deleted_at &&
             !l.is_nap &&
             l.status !== "in_progress" &&
-            l.wake_date === formDate
+            l.wake_date === recordDate
         );
         if (existingMain && existingMain.status === "estimated") {
-          const canonicalId = `sleep_${formDate}`;
+          const canonicalId = `sleep_${recordDate}`;
           const canonicalTaken = logs.some(
             (l) =>
               !l.deleted_at &&
@@ -264,23 +271,23 @@ export default function SleepLogModal({
             idsToDeleteAfterSave.push(existingMain.id);
           }
         } else {
-          const canonicalId = `sleep_${formDate}`;
+          const canonicalId = `sleep_${recordDate}`;
           const canonicalTaken = logs.some(
             (l) => !l.deleted_at && l.id === canonicalId
           );
           if (!existingMain && !canonicalTaken) {
             targetId = canonicalId;
           } else {
-            targetId = `sleep_${formDate}_${Date.now()}`;
+            targetId = `sleep_${recordDate}_${Date.now()}`;
           }
         }
       }
 
       const log: SleepLog = {
         id: targetId,
-        wake_date: formDate,
-        month_key: formDate.slice(0, 7),
-        year: parseInt(formDate.slice(0, 4), 10),
+        wake_date: recordDate,
+        month_key: recordDate.slice(0, 7),
+        year: parseInt(recordDate.slice(0, 4), 10),
         sleep_at: isSpecial ? null : formSleepAt,
         wake_at: isSpecial || isInProgress ? null : formWakeAt,
         duration_min: dur,
@@ -299,7 +306,7 @@ export default function SleepLogModal({
           await deleteSleepLog(delId, previewMode);
         }
       }
-      await onSaved(formDate);
+      await onSaved(recordDate);
     } catch (err: any) {
       setFormError(err?.message || "儲存失敗");
     } finally {
@@ -326,10 +333,17 @@ export default function SleepLogModal({
             !l.deleted_at &&
             !l.is_nap &&
             l.status !== "in_progress" &&
-            l.wake_date === formDate &&
+            l.wake_date ===
+              (formStatus === "special"
+                ? formDate
+                : getWakeDateForSleep(formDate, formSleepAt, formWakeAt)) &&
             l.id !== editingLog?.id
         )
       : undefined;
+  const attributedDate =
+    formStatus === "special" || formStatus === "in_progress"
+      ? formDate
+      : getWakeDateForSleep(formDate, formSleepAt, formWakeAt);
 
   return (
     <div
@@ -376,7 +390,7 @@ export default function SleepLogModal({
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0">
             <label className="block text-xs text-slate-400 mb-1">
-              {formStatus === "in_progress" ? "入睡 / 記錄日期" : "睡眠日期"}
+              {formStatus === "special" ? "紀錄日期" : "入睡日期"}
             </label>
             <input
               type="date"
@@ -385,6 +399,11 @@ export default function SleepLogModal({
               required
               className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
             />
+            {formStatus !== "special" && (
+              <p className="mt-1 text-[10px] text-slate-500">
+                跨午夜的紀錄會自動歸到隔天的起床日。
+              </p>
+            )}
           </div>
           <div className="min-w-0">
             <label className="block text-xs text-slate-400 mb-1">類型</label>
@@ -546,8 +565,8 @@ export default function SleepLogModal({
             }`}
           >
             {existingMainOnFormDate.status === "estimated"
-              ? `提醒：${formDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
-              : `提醒：${formDate} 已有主要紀錄；這筆會保留為同日的另一段睡眠，不會覆蓋原紀錄。`}
+              ? `提醒：${attributedDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
+              : `提醒：${attributedDate} 已有主要紀錄；這筆會保留為同日的另一段睡眠，不會覆蓋原紀錄。`}
           </div>
         )}
 

@@ -7,13 +7,10 @@ import {
   Copy,
   Download,
   FileUp,
-  LogOut,
   Sparkles,
 } from "lucide-react";
 import {
   bulkImportSleepLogs,
-  clearAuthHint,
-  clearSleepClientCache,
   fetchAuthState,
   getInstantCachedLogs,
   loadSleepLogs,
@@ -119,16 +116,6 @@ export default function ImportPage() {
     a.download = `sleep-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  async function handleLogout() {
-    try {
-      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-    } finally {
-      clearSleepClientCache();
-      clearAuthHint();
-      window.location.reload();
-    }
   }
 
   return (
@@ -330,15 +317,6 @@ export default function ImportPage() {
           </p>
         )}
 
-        {authState?.authenticated && (
-          <button
-            onClick={handleLogout}
-            className="w-full min-h-[44px] mt-2 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer active:scale-[0.99]"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            登出 ({authState.user})
-          </button>
-        )}
       </div>
     </div>
   );

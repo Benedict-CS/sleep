@@ -5,6 +5,8 @@ import {
   buildEstimatedLogForDate,
   computeSleepStats,
   formatSleepDateTimeRange,
+  getSleepDateForLog,
+  getWakeDateForSleep,
   groupStatsByYear,
   isValidDateYMD,
   offsetMinutesToTime,
@@ -92,15 +94,15 @@ assert.equal(offsetMinutesToTime(stats.avgWakeMin), "07:30");
 assert.equal(stats.goalMetCount, 1);
 assert.equal(stats.goalMetPct, 50);
 
-// 3. Seeded 2024-2026 logs match exact calendar day counts (366 / 365 / 336)
+// 3. Seeded yearly buckets use wake-date attribution.
 const seeded = getSeedSleepLogs();
 const byYear = groupStatsByYear(seeded);
 const y2024 = byYear.find((r) => r.key === "2024")!;
 const y2025 = byYear.find((r) => r.key === "2025")!;
 const y2026 = byYear.find((r) => r.key === "2026")!;
 
-assert.equal(y2024.stats.totalDays, 366);
-assert.equal(y2025.stats.totalDays, 365);
+assert.equal(y2024.stats.totalDays, 365);
+assert.equal(y2025.stats.totalDays, 362);
 assert.equal(y2025.stats.estimatedCount, 2);
 assert.equal(y2025.stats.specialCount, 4);
 assert.equal(y2026.stats.totalDays, 336);
@@ -222,10 +224,21 @@ assert.equal(isValidDateYMD("invalid"), false);
 
 assert.equal(addDaysYMD("2026-12-31", 1), "2027-01-01");
 assert.equal(addDaysYMD("2024-02-28", 1), "2024-02-29");
+assert.equal(getWakeDateForSleep("2026-12-12", "02:05", "09:35"), "2026-12-12");
+assert.equal(getWakeDateForSleep("2026-12-12", "23:10", "06:45"), "2026-12-13");
+assert.equal(
+  getSleepDateForLog({
+    wake_date: "2026-12-13",
+    sleep_at: "23:10",
+    wake_at: "06:45",
+    status: "normal",
+  }),
+  "2026-12-12"
+);
 
 assert.equal(
   formatSleepDateTimeRange({
-    wake_date: "2026-12-12",
+    wake_date: "2026-12-13",
     sleep_at: "23:10",
     wake_at: "06:45",
   }),

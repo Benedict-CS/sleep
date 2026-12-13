@@ -4,8 +4,8 @@ export interface SleepPreferences {
 }
 
 export const DEFAULT_SLEEP_PREFERENCES: SleepPreferences = {
-  bedtime: "01:15",
-  wakeTime: "08:15",
+  bedtime: "23:30",
+  wakeTime: "07:30",
 };
 
 function isTime(value: unknown): value is string {

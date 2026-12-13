@@ -83,17 +83,41 @@ export function addDaysYMD(ymd: string, deltaDays: number): string {
   ).padStart(2, "0")}`;
 }
 
+export function getWakeDateForSleep(
+  sleepDate: string,
+  sleepAt: string,
+  wakeAt: string
+): string {
+  return timeToMinutes(sleepAt) > timeToMinutes(wakeAt)
+    ? addDaysYMD(sleepDate, 1)
+    : sleepDate;
+}
+
+export function getSleepDateForLog(
+  log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at" | "status">
+): string {
+  if (
+    log.status === "in_progress" ||
+    !log.sleep_at ||
+    !log.wake_at ||
+    timeToMinutes(log.sleep_at) <= timeToMinutes(log.wake_at)
+  ) {
+    return log.wake_date;
+  }
+  return addDaysYMD(log.wake_date, -1);
+}
+
 export function formatSleepDateTimeRange(
   log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at">
 ): string {
   if (!log.sleep_at || !log.wake_at) return "";
-  const wakeDate =
-    timeToMinutes(log.sleep_at) > timeToMinutes(log.wake_at)
-      ? addDaysYMD(log.wake_date, 1)
-      : log.wake_date;
   const label = (date: string) => date.slice(5).replace("-", "/");
-  return `${label(log.wake_date)} ${formatTimeAMPM(log.sleep_at)} → ${label(
-    wakeDate
+  const sleepDate =
+    timeToMinutes(log.sleep_at) > timeToMinutes(log.wake_at)
+      ? addDaysYMD(log.wake_date, -1)
+      : log.wake_date;
+  return `${label(sleepDate)} ${formatTimeAMPM(log.sleep_at)} → ${label(
+    log.wake_date
   )} ${formatTimeAMPM(log.wake_at)}`;
 }
 

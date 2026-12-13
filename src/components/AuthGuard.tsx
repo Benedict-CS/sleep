@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Moon, Sparkles } from "lucide-react";
 import {
   fetchAuthState,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/sleep-client";
 
 export function AuthGuard({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [state, setState] = useState<AuthState | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -85,6 +87,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           }
         );
         await refresh();
+        router.replace("/settings");
       }
     } catch {
       setError("網路連線異常，請重試");

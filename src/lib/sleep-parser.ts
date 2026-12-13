@@ -120,7 +120,8 @@ export function formatTimeAMPM(hhmm: string): string {
 }
 
 export function formatSleepLine(log: SleepLog): string {
-  const mmdd = log.wake_date.slice(5).replace("-", "/");
+  const sleepDate = getSleepDateForLine(log);
+  const mmdd = sleepDate.slice(5).replace("-", "/");
   if (log.status === "special") {
     return `${mmdd} ${log.note || "特殊紀錄"}`.trim();
   }
@@ -143,24 +144,45 @@ export function formatSleepLine(log: SleepLog): string {
   return `${mmdd} ${formatTimeAMPM(log.sleep_at)} ${formatTimeAMPM(log.wake_at)} ${formatDurationLabel(dur)}${noteSuffix}`;
 }
 
+function getSleepDateForLine(log: SleepLog): string {
+  if (
+    log.status === "special" ||
+    log.status === "in_progress" ||
+    !log.sleep_at ||
+    !log.wake_at ||
+    timeToMinutes(log.sleep_at) <= timeToMinutes(log.wake_at)
+  ) {
+    return log.wake_date;
+  }
+  const [year, month, day] = log.wake_date.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day - 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
 export function exportLogsToClassicText(logs: SleepLog[]): string {
   const active = logs
     .filter((l) => !l.deleted_at && l.status !== "in_progress")
-    .sort((a, b) => a.wake_date.localeCompare(b.wake_date) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        getSleepDateForLine(a).localeCompare(getSleepDateForLine(b)) ||
+        a.id.localeCompare(b.id)
+    );
 
   const lines: string[] = [];
   let lastYear: number | null = null;
   let lastMonth: string | null = null;
 
   for (const log of active) {
-    if (log.year !== lastYear) {
+    const sleepDate = getSleepDateForLine(log);
+    const year = parseInt(sleepDate.slice(0, 4), 10);
+    if (year !== lastYear) {
       if (lines.length > 0) lines.push("");
-      lines.push(`## ${log.year} 睡覺`);
-      lines.push(String(log.year));
-      lastYear = log.year;
+      lines.push(`## ${year} 睡覺`);
+      lines.push(String(year));
       lastMonth = null;
+      lastYear = year;
     }
-    const month = log.wake_date.slice(5, 7);
+    const month = sleepDate.slice(5, 7);
     if (lastMonth !== null && month !== lastMonth) {
       lines.push("");
     }
@@ -265,8 +287,7 @@ export function parseSleepText(
     const rowYear = candidateYear;
     prevMonth = month;
 
-    const wakeDate = `${rowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    const monthKey = wakeDate.slice(0, 7);
+    const entryDate = `${rowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
     // 若整行結尾是獨立的 "X"（例如 "8/22 12:15a.m. 08:15a.m. 8hrs00mins X"），視為作廢紀錄略過
     if (/\s+X$/i.test(rest)) {
@@ -274,7 +295,7 @@ export function parseSleepText(
         lineNumber,
         raw,
         kind: "comment",
-        wake_date: wakeDate,
+        wake_date: entryDate,
         note: `已標記作廢 (${clean})`,
       };
       parsedLines.push(skippedLine);
@@ -313,6 +334,21 @@ export function parseSleepText(
           }
         }
 
+        const [dateYear, dateMonth, dateDay] = entryDate.split("-").map(Number);
+        const wakeDate =
+          timeToMinutes(sleepAt) > timeToMinutes(wakeAt)
+            ? (() => {
+                const next = new Date(
+                  Date.UTC(dateYear, dateMonth - 1, dateDay + 1)
+                );
+                return `${next.getUTCFullYear()}-${String(
+                  next.getUTCMonth() + 1
+                ).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+              })()
+            : entryDate;
+        const monthKey = wakeDate.slice(0, 7);
+        const wakeYear = parseInt(wakeDate.slice(0, 4), 10);
+
         // 若同一天出現完全重複的一筆（如複製貼上重複兩次 02/26~02/28），自動去重
         const sig = `${wakeDate}|${sleepAt}|${wakeAt}|${isNap ? "nap" : "main"}|${note || ""}`;
         if (seenSignatures.has(sig)) {
@@ -349,7 +385,7 @@ export function parseSleepText(
           id,
           wake_date: wakeDate,
           month_key: monthKey,
-          year: rowYear,
+          year: wakeYear,
           sleep_at: sleepAt,
           wake_at: wakeAt,
           duration_min: calcDur,
@@ -384,15 +420,18 @@ export function parseSleepText(
       }
     }
 
-    const mainSeq = (mainDateCounts.get(wakeDate) || 0) + 1;
-    mainDateCounts.set(wakeDate, mainSeq);
-    const id = mainSeq === 1 ? `sleep_${wakeDate}` : `sleep_${wakeDate}_${mainSeq}`;
+    const mainSeq = (mainDateCounts.get(entryDate) || 0) + 1;
+    mainDateCounts.set(entryDate, mainSeq);
+    const id =
+      mainSeq === 1
+        ? `sleep_${entryDate}`
+        : `sleep_${entryDate}_${mainSeq}`;
 
     // Otherwise treat as special day entry (e.g. "04/04 飛機上")
     const specialLog: SleepLog = {
       id,
-      wake_date: wakeDate,
-      month_key: monthKey,
+      wake_date: entryDate,
+      month_key: entryDate.slice(0, 7),
       year: rowYear,
       sleep_at: null,
       wake_at: null,
@@ -411,7 +450,7 @@ export function parseSleepText(
       lineNumber,
       raw,
       kind: "special",
-      wake_date: wakeDate,
+      wake_date: entryDate,
       note: rest,
       log: specialLog,
     };

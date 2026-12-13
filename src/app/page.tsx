@@ -30,6 +30,7 @@ import {
 import {
   computeSleepStats,
   formatSleepDateTimeRange,
+  getWakeDateForSleep,
   getLocalDateString,
   offsetMinutesToTime,
   roundCurrentTimeForUser,
@@ -161,9 +162,10 @@ export default function HomePage() {
     setSaving(true);
     try {
       const today = getLocalDateString();
-      const sleepDate = liveLog.wake_date || today;
       const wakeTime = roundCurrentTimeForUser(new Date(), getAuthHint()?.user);
       const sleepAt = liveLog.sleep_at || "01:00";
+      const sleepDate = liveLog.wake_date || today;
+      const wakeDate = getWakeDateForSleep(sleepDate, sleepAt, wakeTime);
       const dur = calcDurationMinutes(sleepAt, wakeTime);
       const isNap = asNap || Boolean(liveLog.is_nap);
 
@@ -172,7 +174,7 @@ export default function HomePage() {
       const idsToDeleteAfterSave: string[] = [];
 
       if (isNap) {
-        targetId = `sleep_${sleepDate}_nap_${Date.now()}`;
+        targetId = `sleep_${wakeDate}_nap_${Date.now()}`;
         if (liveLog.id !== targetId) {
           idsToDeleteAfterSave.push(liveLog.id);
         }
@@ -182,9 +184,9 @@ export default function HomePage() {
             !l.deleted_at &&
             !l.is_nap &&
             l.status !== "in_progress" &&
-            l.wake_date === sleepDate
+            l.wake_date === wakeDate
         );
-        const canonicalId = `sleep_${sleepDate}`;
+        const canonicalId = `sleep_${wakeDate}`;
 
         if (existingMain && existingMain.status === "estimated") {
           const canonicalTaken = logs.some(
@@ -219,9 +221,9 @@ export default function HomePage() {
       const completed: SleepLog = {
         ...liveLog,
         id: targetId,
-        wake_date: sleepDate,
-        month_key: sleepDate.slice(0, 7),
-        year: parseInt(sleepDate.slice(0, 4), 10),
+        wake_date: wakeDate,
+        month_key: wakeDate.slice(0, 7),
+        year: parseInt(wakeDate.slice(0, 4), 10),
         wake_at: wakeTime,
         duration_min: dur,
         status: "normal",
@@ -238,7 +240,7 @@ export default function HomePage() {
           await deleteSleepLog(delId, previewMode);
         }
       }
-      setMonthKey(sleepDate.slice(0, 7));
+      setMonthKey(wakeDate.slice(0, 7));
       await refresh(true);
     } catch (err: any) {
       setError(err?.message || "完成起床紀錄失敗");

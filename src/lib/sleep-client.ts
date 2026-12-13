@@ -1,8 +1,11 @@
 import type { SleepLog } from "./types";
 
 const PREVIEW_STORAGE_KEY = "sleep_preview_logs_v3";
-const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v3";
-const LEGACY_CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v2";
+const CLOUD_CACHE_KEY = "sleep_cloud_delta_cache_v4";
+const LEGACY_CLOUD_CACHE_KEYS = [
+  "sleep_cloud_delta_cache_v2",
+  "sleep_cloud_delta_cache_v3",
+];
 const AUTH_HINT_KEY = "sleep_auth_ok_v1";
 const AUTH_USER_KEY = "sleep_auth_user_v1";
 
@@ -38,7 +41,7 @@ function syncCacheOwner(): string {
     cachedOwner = owner;
     if (typeof window !== "undefined") {
       try {
-        localStorage.removeItem(LEGACY_CLOUD_CACHE_KEY);
+        for (const key of LEGACY_CLOUD_CACHE_KEYS) localStorage.removeItem(key);
       } catch {}
     }
   }
@@ -86,7 +89,7 @@ export function clearSleepClientCache() {
   if (typeof window !== "undefined") {
     try {
       localStorage.removeItem(getCloudCacheKey());
-      localStorage.removeItem(LEGACY_CLOUD_CACHE_KEY);
+      for (const key of LEGACY_CLOUD_CACHE_KEYS) localStorage.removeItem(key);
     } catch {}
   }
 }
@@ -159,7 +162,7 @@ async function getPreviewLogs(): Promise<SleepLog[]> {
     const raw = localStorage.getItem(PREVIEW_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SleepLog[];
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return repairAmigoPreviewLog(parsed);
     }
     const { getSeedSleepLogs } = await import("./sleep-seed");
     const seeded = getSeedSleepLogs();
@@ -169,6 +172,35 @@ async function getPreviewLogs(): Promise<SleepLog[]> {
     const { getSeedSleepLogs } = await import("./sleep-seed");
     return getSeedSleepLogs();
   }
+}
+
+function repairAmigoPreviewLog(logs: SleepLog[]): SleepLog[] {
+  if (getCurrentOwner().toLowerCase() !== "amigo") return logs;
+  let changed = false;
+  const repaired = logs.map((log) => {
+    if (
+      log.wake_date !== "2026-12-12" ||
+      log.sleep_at !== "23:10" ||
+      log.wake_at !== "06:45"
+    ) {
+      return log;
+    }
+    changed = true;
+    return {
+      ...log,
+      wake_date: "2026-12-13",
+      month_key: "2026-12",
+      year: 2026,
+      is_nap: false,
+      note:
+        log.note?.trim() === "午睡" || log.note?.trim() === "[午睡]"
+          ? null
+          : log.note,
+      updated_at: new Date().toISOString(),
+    };
+  });
+  if (changed) savePreviewLogs(repaired);
+  return repaired;
 }
 
 function savePreviewLogs(logs: SleepLog[]) {

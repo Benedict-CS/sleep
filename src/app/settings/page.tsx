@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Clock3, Settings } from "lucide-react";
+import { ArrowRight, Check, Clock3, LogOut, Settings } from "lucide-react";
 import {
+  clearAuthHint,
+  clearSleepClientCache,
   fetchAuthState,
   getAuthHint,
   type AuthState,
@@ -15,12 +18,27 @@ import {
 } from "@/lib/sleep-preferences";
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [auth, setAuth] = useState<AuthState | null>(() => getAuthHint());
   const [preferences, setPreferences] = useState<SleepPreferences>(() =>
     getSleepPreferences(auth?.user)
   );
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  async function handleLogout() {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } finally {
+      clearSleepClientCache();
+      clearAuthHint();
+      window.dispatchEvent(new CustomEvent("sleep:auth_expired"));
+      router.replace("/");
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -71,7 +89,7 @@ export default function SettingsPage() {
         <div>
           <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
             <Clock3 className="w-4 h-4 text-indigo-300" />
-            預設睡眠時間
+            預設目標睡眠時間
           </h2>
           <p className="text-[11px] text-slate-400 mt-1">
             用於「記一筆睡眠」的預設值；「準備睡覺」仍會記錄按下當下的時間。
@@ -80,7 +98,7 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-xs text-slate-400">
-            預設入睡時間
+            預設目標入睡時間
             <input
               type="time"
               value={preferences.bedtime}
@@ -95,7 +113,7 @@ export default function SettingsPage() {
             />
           </label>
           <label className="block text-xs text-slate-400">
-            預設起床時間
+            預設目標起床時間
             <input
               type="time"
               value={preferences.wakeTime}
@@ -137,6 +155,16 @@ export default function SettingsPage() {
         </div>
         <ArrowRight className="w-4 h-4 text-indigo-300 shrink-0" />
       </Link>
+      {auth?.authenticated && (
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer active:scale-[0.99]"
+        >
+          <LogOut className="w-4 h-4" />
+          登出 ({auth.user})
+        </button>
+      )}
     </div>
   );
 }

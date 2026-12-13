@@ -99,7 +99,7 @@ assert.equal(res2425.unparsed.length, 0);
 assert.equal(res2425.logs.length, 8); // 8/22 X skipped, duplicate 02/26 skipped, 2 specials (06/26, 12/30)
 assert.equal(res2425.mismatches.length, 0);
 
-const jun29 = res2425.logs.find((l) => l.wake_date === "2025-06-29");
+const jun29 = res2425.logs.find((l) => l.wake_date === "2025-06-30");
 assert.equal(jun29?.sleep_at, "23:30");
 assert.equal(jun29?.duration_min, 540);
 
@@ -107,7 +107,7 @@ const aug22 = res2425.logs.find((l) => l.wake_date === "2025-08-22");
 assert.equal(aug22?.sleep_at, "01:15");
 assert.equal(aug22?.duration_min, 375);
 
-const oct22 = res2425.logs.find((l) => l.wake_date === "2025-10-22");
+const oct22 = res2425.logs.find((l) => l.wake_date === "2025-10-23");
 assert.equal(oct22?.sleep_at, "23:55");
 assert.equal(oct22?.duration_min, 435);
 
@@ -264,12 +264,38 @@ assert.equal(napFirstRes.logs.length, 3);
 const may12Nap = napFirstRes.logs.find((l) => l.wake_date === "2026-05-12" && l.is_nap);
 const may12Main = napFirstRes.logs.find((l) => l.wake_date === "2026-05-12" && !l.is_nap);
 const may13Main = napFirstRes.logs.find((l) => l.wake_date === "2026-05-13");
+const may14Main = napFirstRes.logs.find((l) => l.wake_date === "2026-05-14");
 assert.equal(may12Nap?.id, "sleep_2026-05-12_nap_1");
 assert.equal(may12Main?.id, "sleep_2026-05-12");
 assert.equal(may12Main?.duration_min, 420);
-assert.equal(may13Main?.sleep_at, "23:30");
-assert.equal(may13Main?.wake_at, "07:00");
-assert.equal(may13Main?.duration_min, 450);
+assert.equal(may13Main, undefined);
+assert.equal(may14Main?.sleep_at, "23:30");
+assert.equal(may14Main?.wake_at, "07:00");
+assert.equal(may14Main?.duration_min, 450);
+
+const correctedDates = parseSleepText(`2026
+12/12 02:05a.m. 09:35a.m.
+12/12 11:10p.m. 06:45a.m. 7hrs35mins`, 2026);
+assert.deepEqual(
+  correctedDates.logs.map((l) => l.wake_date),
+  ["2026-12-12", "2026-12-13"]
+);
+const overnightExport = formatSleepLine({
+  id: "overnight",
+  wake_date: "2026-12-13",
+  month_key: "2026-12",
+  year: 2026,
+  sleep_at: "23:10",
+  wake_at: "06:45",
+  duration_min: 455,
+  status: "normal",
+  is_nap: false,
+  note: null,
+  created_at: "",
+  updated_at: "",
+});
+assert.equal(overnightExport, "12/12 11:10p.m. 06:45a.m. 7hrs35mins");
+assert.equal(parseSleepText(`2026\n${overnightExport}`, 2026).logs[0].wake_date, "2026-12-13");
 
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
