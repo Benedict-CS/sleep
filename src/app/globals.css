@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 :root {
   --background: #080b14;
@@ -19,9 +21,16 @@
 html,
 body {
   background-color: var(--background);
-  overflow-x: clip;
+  overflow-x: hidden;
   max-width: 100%;
   overscroll-behavior-y: contain;
+}
+
+@supports (overflow-x: clip) {
+  html,
+  body {
+    overflow-x: clip;
+  }
 }
 
 body {
@@ -61,6 +70,12 @@ button {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@supports not (height: 1dvh) {
+  .sleep-log-modal {
+    max-height: 90vh;
+  }
 }
 
 ::-webkit-scrollbar {
