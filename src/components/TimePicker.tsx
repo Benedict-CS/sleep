@@ -107,11 +107,11 @@ export default function TimePicker({
       <div className="flex items-center justify-between mb-1.5 gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
           <label className="text-xs text-slate-400">{label}</label>
-          <span className="px-1.5 py-0.5 rounded bg-slate-800/80 text-[10px] text-slate-300 font-medium">
+          <span className="px-1.5 py-0.5 rounded bg-slate-800/80 text-[11px] text-slate-300 font-medium">
             {getPeriodLabel(hour)}
           </span>
           {badgeText && (
-            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/35 text-[10px] text-amber-300 font-bold">
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/35 text-[11px] text-amber-300 font-bold">
               {badgeText}
             </span>
           )}
@@ -120,7 +120,7 @@ export default function TimePicker({
           <button
             type="button"
             onClick={onQuickAction}
-            className={`px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] min-h-[32px] text-xs font-semibold cursor-pointer active:scale-95 ${actionColor}`}
+            className={`px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] min-h-[40px] text-xs font-semibold cursor-pointer active:scale-95 ${actionColor}`}
           >
             {quickActionLabel}
           </button>
@@ -228,7 +228,7 @@ export default function TimePicker({
               }}
               className={`w-full min-h-[44px] rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2.5 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
             />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-500">
               時
             </span>
           </div>
@@ -312,7 +312,7 @@ export default function TimePicker({
               }}
               className={`w-full min-h-[44px] rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2.5 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
             />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-500">
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-500">
               分
             </span>
           </div>

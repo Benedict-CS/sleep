@@ -1,4 +1,24 @@
-const CACHE_NAME = "sleep-pwa-v12";
+const CACHE_NAME = "sleep-pwa-v13";
+// 每次部署的 /_next/static 檔名都不同；限制快取筆數避免同一版本內無限累積
+const MAX_STATIC_ENTRIES = 120;
+
+function trimCache(cacheName, maxEntries) {
+  return caches.open(cacheName).then((cache) =>
+    cache.keys().then((keys) => {
+      // 預先快取的圖示與 manifest 不參與淘汰，維持離線可用
+      const trimmable = keys.filter(
+        (key) => PRECACHE_URLS.indexOf(new URL(key.url).pathname) === -1
+      );
+      if (trimmable.length <= maxEntries) return;
+      // keys() 依加入順序回傳，先刪最舊的
+      return Promise.all(
+        trimmable
+          .slice(0, trimmable.length - maxEntries)
+          .map((key) => cache.delete(key))
+      );
+    })
+  );
+}
 const PRECACHE_URLS = [
   "/manifest.json",
   "/icons/icon-192.png",
@@ -57,7 +77,13 @@ self.addEventListener("fetch", (event) => {
           fetch(request).then((response) => {
             if (response.ok) {
               const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+              event.waitUntil(
+                caches
+                  .open(CACHE_NAME)
+                  .then((cache) => cache.put(request, copy))
+                  .then(() => trimCache(CACHE_NAME, MAX_STATIC_ENTRIES))
+                  .catch(() => {})
+              );
             }
             return response;
           })

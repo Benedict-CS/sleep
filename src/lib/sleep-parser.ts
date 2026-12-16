@@ -470,3 +470,41 @@ export function parseSleepText(
     unparsed,
   };
 }
+
+/**
+ * 匯入比對用簽章：起床日 + 入睡 + 起床 + 是否午睡。
+ * App 內產生的 id（如 sleep_live_*、sleep_*_nap_<timestamp>）與文字解析出的 id 不同，
+ * 因此改用內容比對避免「匯出 → 再匯入」產生重複紀錄。
+ */
+export function getSleepImportSignature(
+  log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at" | "is_nap">
+): string {
+  return `${log.wake_date}|${log.sleep_at || ""}|${log.wake_at || ""}|${
+    log.is_nap ? "nap" : "main"
+  }`;
+}
+
+/**
+ * 預設「只新增」：已存在相同 id 或相同內容簽章的紀錄一律略過，不覆蓋 App 內編輯過的資料。
+ */
+export function planSleepImport(
+  incoming: SleepLog[],
+  existing: SleepLog[]
+): { toInsert: SleepLog[]; skipped: SleepLog[] } {
+  const activeExisting = existing.filter((l) => !l.deleted_at);
+  const existingIds = new Set(activeExisting.map((l) => l.id));
+  const existingSigs = new Set(activeExisting.map(getSleepImportSignature));
+  const toInsert: SleepLog[] = [];
+  const skipped: SleepLog[] = [];
+  for (const log of incoming) {
+    const sig = getSleepImportSignature(log);
+    if (existingIds.has(log.id) || existingSigs.has(sig)) {
+      skipped.push(log);
+      continue;
+    }
+    existingIds.add(log.id);
+    existingSigs.add(sig);
+    toInsert.push(log);
+  }
+  return { toInsert, skipped };
+}

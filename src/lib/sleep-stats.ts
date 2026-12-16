@@ -1,8 +1,4 @@
-import {
-  calcDurationMinutes,
-  formatTimeAMPM,
-  timeToMinutes,
-} from "./sleep-parser";
+import { calcDurationMinutes, timeToMinutes } from "./sleep-parser";
 import type { SleepLog, SleepStatsSummary } from "./types";
 
 /**
@@ -53,6 +49,29 @@ export function roundCurrentTimeForUser(date: Date, user?: string | null): strin
   return roundToFiveMinutes(date);
 }
 
+/**
+ * 與 roundCurrentTimeForUser 相同的取整規則，但同時回傳日期：
+ * 例如 23:58 取整為 00:00 時，日期會一併進到隔天。
+ */
+export function roundCurrentDateTimeForUser(
+  date: Date,
+  user?: string | null
+): { date: string; time: string } {
+  if (user?.toLowerCase() === "amigo") {
+    return {
+      date: getLocalDateString(date),
+      time: roundCurrentTimeForUser(date, user),
+    };
+  }
+  const total = date.getHours() * 60 + date.getMinutes();
+  const rounded = roundMinutesToFive(total);
+  const base = getLocalDateString(date);
+  return {
+    date: rounded >= 1440 ? addDaysYMD(base, 1) : base,
+    time: offsetMinutesToTime(rounded),
+  };
+}
+
 export function getLocalDateString(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -93,6 +112,55 @@ export function getWakeDateForSleep(
     : sleepDate;
 }
 
+/**
+ * 由「起床日」反推預設的入睡日期：跨午夜（入睡時間晚於起床時間）時入睡日為前一天。
+ */
+export function getDefaultSleepDateForWakeDate(
+  wakeDate: string,
+  sleepAt: string,
+  wakeAt: string
+): string {
+  return timeToMinutes(sleepAt) > timeToMinutes(wakeAt)
+    ? addDaysYMD(wakeDate, -1)
+    : wakeDate;
+}
+
+/** 進行中紀錄超過此分鐘數按「起床了」時，改開編輯視窗而不自動儲存。 */
+export const LONG_IN_PROGRESS_MINUTES = 20 * 60;
+
+function parseLocalDateTime(ymd: string, hhmm: string): number | null {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  const tm = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!dm || !tm) return null;
+  const t = new Date(
+    parseInt(dm[1], 10),
+    parseInt(dm[2], 10) - 1,
+    parseInt(dm[3], 10),
+    parseInt(tm[1], 10),
+    parseInt(tm[2], 10)
+  ).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+/**
+ * 進行中紀錄實際經過的分鐘數：取 created_at（按下「準備睡覺」的實際時間）
+ * 與「入睡日期 + 入睡時間」兩者中較早者計算，避免只比 HH:MM 而忽略跨日。
+ */
+export function getInProgressElapsedMinutes(
+  log: Pick<SleepLog, "wake_date" | "sleep_at" | "created_at">,
+  now: Date = new Date()
+): number {
+  const starts: number[] = [];
+  const created = log.created_at ? Date.parse(log.created_at) : NaN;
+  if (Number.isFinite(created)) starts.push(created);
+  if (log.sleep_at) {
+    const t = parseLocalDateTime(log.wake_date, log.sleep_at);
+    if (t !== null) starts.push(t);
+  }
+  if (starts.length === 0) return 0;
+  return Math.max(0, Math.floor((now.getTime() - Math.min(...starts)) / 60_000));
+}
+
 export function getSleepDateForLog(
   log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at" | "status">
 ): string {
@@ -116,9 +184,9 @@ export function formatSleepDateTimeRange(
     timeToMinutes(log.sleep_at) > timeToMinutes(log.wake_at)
       ? addDaysYMD(log.wake_date, -1)
       : log.wake_date;
-  return `${label(sleepDate)} ${formatTimeAMPM(log.sleep_at)} → ${label(
-    log.wake_date
-  )} ${formatTimeAMPM(log.wake_at)}`;
+  return `${label(sleepDate)} ${log.sleep_at} → ${label(log.wake_date)} ${
+    log.wake_at
+  }`;
 }
 
 /**

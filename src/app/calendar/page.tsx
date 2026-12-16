@@ -8,10 +8,12 @@ import {
   loadSleepLogs,
   saveSleepLog,
 } from "@/lib/sleep-client";
-import { formatDurationShort, formatTimeAMPM } from "@/lib/sleep-parser";
+import { formatDurationShort } from "@/lib/sleep-parser";
 import { buildEstimatedLogForDate, getLocalDateString } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
+import ErrorBanner from "@/components/ErrorBanner";
+import Toast, { useToast } from "@/components/Toast";
 
 function shiftMonth(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split("-").map((n) => parseInt(n, 10));
@@ -31,6 +33,7 @@ export default function CalendarPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingLog, setEditingLog] = useState<SleepLog | null>(null);
   const actionBusyRef = useRef(false);
+  const { toast, showToast, clearToast } = useToast();
 
   const refresh = useCallback(async (force = false) => {
     try {
@@ -66,6 +69,7 @@ export default function CalendarPage() {
     try {
       await saveSleepLog(est, previewMode);
       await refresh(true);
+      showToast(`已補記 ${selectedDate.slice(5).replace("-", "/")}`);
     } catch (err: any) {
       setError(err?.message || "補記失敗，請稍後再試");
     } finally {
@@ -82,6 +86,7 @@ export default function CalendarPage() {
     try {
       await deleteSleepLog(id, previewMode);
       await refresh(true);
+      showToast("已刪除");
     } catch (err: any) {
       setError(err?.message || "刪除失敗");
     } finally {
@@ -137,20 +142,18 @@ export default function CalendarPage() {
   const hasNightSleep = selectedLogs.some(
     (l) => !l.is_nap && l.status !== "in_progress"
   );
-  const estimatedForSelected = !hasNightSleep
-    ? buildEstimatedLogForDate(selectedDate, logs)
-    : null;
-
   const currentToday = getLocalDateString();
+  // 只有過去的日期才提供平均補記（今天與未來日期尚未結束）
+  const estimatedForSelected =
+    !hasNightSleep && selectedDate < currentToday
+      ? buildEstimatedLogForDate(selectedDate, logs)
+      : null;
+
   const currentMonthKey = currentToday.slice(0, 7);
 
   return (
     <div className="space-y-4">
-      {error && (
-        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
-          {error}
-        </div>
-      )}
+      {error && <ErrorBanner message={error} onClose={() => setError(null)} />}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -170,7 +173,7 @@ export default function CalendarPage() {
                   setMonthKey(currentMonthKey);
                   setSelectedDate(currentToday);
                 }}
-                className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+                className="min-h-[40px] text-xs px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
               >
                 回到本月
               </button>
@@ -242,12 +245,12 @@ export default function CalendarPage() {
                 <span className="text-xs sm:text-sm font-mono font-bold leading-none">
                   {day}
                 </span>
-                <span className="text-[9px] sm:text-[10px] font-mono mt-1 leading-none whitespace-nowrap">
+                <span className="text-[11px] font-mono mt-1 leading-none whitespace-nowrap tracking-tighter">
                   {mainLog
                     ? mainLog.status === "special"
                       ? "特殊"
                       : mainLog.status === "in_progress"
-                      ? "進行中"
+                      ? "睡眠中"
                       : `${(dur / 60).toFixed(1)}h`
                     : napLogs.length > 0
                     ? "午睡"
@@ -284,14 +287,14 @@ export default function CalendarPage() {
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="text-xs font-mono font-bold text-indigo-300">
-            {selectedDate} 紀錄明細
+            {selectedDate}（起床日）紀錄明細
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {estimatedForSelected && (
               <button
                 onClick={handleFillSelectedDate}
                 disabled={filling}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 disabled:opacity-50 cursor-pointer active:scale-95"
+                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 disabled:opacity-50 cursor-pointer active:scale-95"
               >
                 {filling ? "補記中…" : "以 ±7 天平均補記這天"}
               </button>
@@ -301,7 +304,7 @@ export default function CalendarPage() {
                 setEditingLog(null);
                 setShowForm(true);
               }}
-              className="min-h-[38px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#151d30] border border-[#232e48] text-slate-200 hover:text-indigo-200 text-xs font-semibold cursor-pointer active:scale-95"
+              className="min-h-[40px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#151d30] border border-[#232e48] text-slate-200 hover:text-indigo-200 text-xs font-semibold cursor-pointer active:scale-95"
             >
               <Plus className="w-3.5 h-3.5" />
               新增紀錄
@@ -330,9 +333,9 @@ export default function CalendarPage() {
                   ) : l.status === "in_progress" ? (
                     <div className="flex items-center justify-between font-mono">
                       <span className="text-slate-200 flex items-center gap-1.5 flex-wrap">
-                        {l.sleep_at ? formatTimeAMPM(l.sleep_at) : "--"} → --
+                        {l.sleep_at || "--"} → --
                         {l.is_nap && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25 font-sans">
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25 font-sans">
                             午睡
                           </span>
                         )}
@@ -344,15 +347,14 @@ export default function CalendarPage() {
                   ) : (
                     <div className="flex items-center justify-between font-mono gap-2">
                       <span className="text-slate-200 flex items-center gap-1.5 flex-wrap">
-                        {l.sleep_at ? formatTimeAMPM(l.sleep_at) : "--"} →{" "}
-                        {l.wake_at ? formatTimeAMPM(l.wake_at) : "--"}
+                        {l.sleep_at || "--"} → {l.wake_at || "--"}
                         {l.status === "estimated" && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200 font-sans">
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200 font-sans">
                             平均補記
                           </span>
                         )}
                         {l.is_nap && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25 font-sans">
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25 font-sans">
                             午睡
                           </span>
                         )}
@@ -397,16 +399,19 @@ export default function CalendarPage() {
           logs={logs}
           previewMode={previewMode}
           editingLog={editingLog}
-          initialDate={selectedDate}
+          initialWakeDate={selectedDate}
           onClose={() => setShowForm(false)}
-          onSaved={async (savedDate) => {
+          onSaved={async (savedDate, message) => {
             setShowForm(false);
             setMonthKey(savedDate.slice(0, 7));
             setSelectedDate(savedDate);
             await refresh(true);
+            showToast(message);
           }}
         />
       )}
+
+      <Toast toast={toast} onDone={clearToast} />
     </div>
   );
 }

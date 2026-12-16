@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Link from "next/link";
 import { Moon } from "lucide-react";
-import { AuthGuard } from "@/components/AuthGuard";
+import { AuthGuard, PreviewBanner } from "@/components/AuthGuard";
 import { BottomNav } from "@/components/BottomNav";
 import { CloudRefreshManager } from "@/components/CloudRefreshManager";
 
@@ -48,7 +48,7 @@ export default function RootLayout({
       </head>
       <body className="antialiased bg-[#080b14] text-slate-100 min-h-[100dvh]">
         <AuthGuard>
-          <header className="sticky top-0 z-40 bg-[#080b14]/88 backdrop-blur-md border-b border-[#232e48]/70 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 pb-3">
+          <header className="sticky top-0 z-40 bg-[#080b14]/90 backdrop-blur-md border-b border-[#232e48]/70 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 pb-3">
             <div className="max-w-3xl mx-auto w-full flex items-center justify-between">
               <Link
                 href="/"
@@ -64,6 +64,7 @@ export default function RootLayout({
           </header>
 
           <main className="max-w-3xl mx-auto pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]">
+            <PreviewBanner />
             {children}
           </main>
 

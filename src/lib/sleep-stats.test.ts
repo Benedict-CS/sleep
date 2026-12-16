@@ -5,11 +5,15 @@ import {
   buildEstimatedLogForDate,
   computeSleepStats,
   formatSleepDateTimeRange,
+  getDefaultSleepDateForWakeDate,
+  getInProgressElapsedMinutes,
   getSleepDateForLog,
+  LONG_IN_PROGRESS_MINUTES,
   getWakeDateForSleep,
   groupStatsByYear,
   isValidDateYMD,
   offsetMinutesToTime,
+  roundCurrentDateTimeForUser,
   roundCurrentTimeForUser,
 } from "./sleep-stats";
 import { getSeedSleepLogs } from "./sleep-seed";
@@ -242,7 +246,7 @@ assert.equal(
     sleep_at: "23:10",
     wake_at: "06:45",
   }),
-  "12/12 11:10p.m. → 12/13 06:45a.m."
+  "12/12 23:10 → 12/13 06:45"
 );
 assert.equal(
   formatSleepDateTimeRange({
@@ -250,7 +254,74 @@ assert.equal(
     sleep_at: "02:05",
     wake_at: "09:35",
   }),
-  "12/12 02:05a.m. → 12/12 09:35a.m."
+  "12/12 02:05 → 12/12 09:35"
+);
+
+// Item 1：「記一筆睡眠」以起床日為錨點，跨午夜時入睡日期預設前一天
+assert.equal(
+  getDefaultSleepDateForWakeDate("2026-12-16", "23:30", "07:30"),
+  "2026-12-15"
+);
+assert.equal(
+  getWakeDateForSleep(
+    getDefaultSleepDateForWakeDate("2026-12-16", "23:30", "07:30"),
+    "23:30",
+    "07:30"
+  ),
+  "2026-12-16"
+);
+assert.equal(
+  getDefaultSleepDateForWakeDate("2026-12-16", "01:15", "08:15"),
+  "2026-12-16"
+);
+assert.equal(
+  getDefaultSleepDateForWakeDate("2027-01-01", "23:00", "07:00"),
+  "2026-12-31"
+);
+
+// Item 4：取整跨過午夜時日期也要進到隔天
+assert.deepEqual(
+  roundCurrentDateTimeForUser(new Date(2026, 11, 16, 23, 58), "Benedict"),
+  { date: "2026-12-17", time: "00:00" }
+);
+assert.deepEqual(
+  roundCurrentDateTimeForUser(new Date(2026, 11, 31, 23, 58), "Benedict"),
+  { date: "2027-01-01", time: "00:00" }
+);
+assert.deepEqual(
+  roundCurrentDateTimeForUser(new Date(2026, 11, 16, 23, 57), "Benedict"),
+  { date: "2026-12-16", time: "23:55" }
+);
+assert.deepEqual(
+  roundCurrentDateTimeForUser(new Date(2026, 11, 16, 23, 58), "Amigo"),
+  { date: "2026-12-16", time: "23:58" }
+);
+
+// Item 5：進行中紀錄以實際經過時間判斷（不只比 HH:MM）
+const liveStart = new Date(2026, 11, 15, 23, 30);
+const liveLog = {
+  wake_date: "2026-12-15",
+  sleep_at: "23:30",
+  created_at: liveStart.toISOString(),
+};
+assert.equal(
+  getInProgressElapsedMinutes(liveLog, new Date(2026, 11, 16, 7, 30)),
+  480
+);
+// 隔了一整天才按「起床了」：HH:MM 只差 30 分鐘，但實際已 24.5 小時
+const lateElapsed = getInProgressElapsedMinutes(
+  liveLog,
+  new Date(2026, 11, 17, 0, 0)
+);
+assert.equal(lateElapsed, 24 * 60 + 30);
+assert.ok(lateElapsed > LONG_IN_PROGRESS_MINUTES);
+// created_at 缺漏時退回以入睡日期＋時間計算
+assert.equal(
+  getInProgressElapsedMinutes(
+    { wake_date: "2026-12-15", sleep_at: "23:30", created_at: "" },
+    new Date(2026, 11, 16, 1, 30)
+  ),
+  120
 );
 
 console.log("sleep-stats.test.ts: ALL PASSED");

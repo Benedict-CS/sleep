@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser, isAuthConfigured } from "@/lib/server/auth";
+import {
+  getAuthenticatedUser,
+  isAuthConfigured,
+  isSeedOwner,
+} from "@/lib/server/auth";
 import { isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
 
 export async function GET() {
@@ -11,6 +15,7 @@ export async function GET() {
     {
       authenticated: Boolean(user),
       user,
+      isSeedOwner: isSeedOwner(user),
       authConfigured,
       supabaseConfigured,
     },

@@ -1,14 +1,45 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import {
   calcDurationMinutes,
   formatDurationShort,
-  formatTimeAMPM,
   timeToMinutes,
 } from "@/lib/sleep-parser";
 import { offsetMinutesToTime, type PeriodStatsRow } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** 圖表文字的實際像素大小（viewBox 與容器同寬，因此 1 單位 = 1px） */
+const AXIS_FONT = 11;
+
+/**
+ * 量測圖表容器寬度，讓 SVG viewBox 與實際像素 1:1，
+ * 手機（320–390px）上文字不會被等比縮小到 6–7px。
+ * 只在尺寸改變時（ResizeObserver / resize 事件）更新，不做輪詢。
+ */
+function useChartWidth(fallback = 460): [(el: HTMLDivElement | null) => void, number] {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(fallback);
+  useIsomorphicLayoutEffect(() => {
+    if (!el) return;
+    const update = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setWidth(Math.max(240, Math.min(900, w)));
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, width];
+}
 
 /**
  * Compute non-overlapping X-axis tick indices based on rendered SVG x-positions.
@@ -53,6 +84,7 @@ function getSparseTickIndices(
  */
 export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [chartRef, width] = useChartWidth();
 
   const valid = logs
     .filter(
@@ -77,9 +109,8 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
     );
   }
 
-  const width = 460;
-  const height = 215;
-  const padLeft = 42;
+  const height = 220;
+  const padLeft = 46;
   const padRight = 12;
   const padTop = 14;
   const padBottom = 26;
@@ -128,23 +159,22 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
   const stepW = plotW / valid.length;
   const barW = Math.max(3, Math.min(12, stepW * 0.68));
   const xCenterForIdx = (idx: number) => padLeft + (idx + 0.5) * stepW;
-  const xTickSet = getSparseTickIndices(valid.length, xCenterForIdx, 48, 5);
+  const xTickSet = getSparseTickIndices(valid.length, xCenterForIdx, 52, 5);
   const selected = valid.find((l) => l.id === selectedId) || valid[valid.length - 1];
 
   return (
-    <div className="space-y-2">
+    <div ref={chartRef} className="space-y-2">
       <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1 text-xs text-slate-300 bg-[#0b101d] border border-[#232e48] rounded-xl px-3 py-2">
         <span className="font-mono text-indigo-300 flex items-center gap-1.5">
           {selected.wake_date}
           {selected.status === "estimated" && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
               平均補記
             </span>
           )}
         </span>
         <span className="font-mono text-[11px] sm:text-xs">
-          {selected.sleep_at ? formatTimeAMPM(selected.sleep_at) : "--"} →{" "}
-          {selected.wake_at ? formatTimeAMPM(selected.wake_at) : "--"}
+          {selected.sleep_at || "--"} → {selected.wake_at || "--"}
         </span>
         <span className="font-semibold text-teal-300 font-mono">
           {formatDurationShort(selected.duration_min ?? 0)}
@@ -173,7 +203,7 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
                 x={padLeft - 6}
                 y={y + 3.5}
                 textAnchor="end"
-                fontSize="10.5"
+                fontSize={AXIS_FONT}
                 fill={isMidnight ? "#a5b4fc" : "#64748b"}
                 fontFamily="monospace"
               >
@@ -251,7 +281,7 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
                   x={labelX}
                   y={height - 6}
                   textAnchor={labelAnchor}
-                  fontSize="10"
+                  fontSize={AXIS_FONT}
                   fill="#64748b"
                   fontFamily="monospace"
                 >
@@ -287,6 +317,7 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
 export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const gradId = useId();
+  const [chartRef, width] = useChartWidth();
 
   const valid = logs
     .filter(
@@ -309,8 +340,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
     );
   }
 
-  const width = 460;
-  const height = 185;
+  const height = 190;
   const padLeft = 36;
   const padRight = 12;
   const padTop = 14;
@@ -363,26 +393,25 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
   const xTickSet = getSparseTickIndices(
     points.length,
     (idx) => points[idx].x,
-    48,
+    52,
     5
   );
   const selected = valid.find((l) => l.id === selectedId) || valid[valid.length - 1];
   const slotW = plotW / Math.max(1, points.length - 1);
 
   return (
-    <div className="space-y-2">
+    <div ref={chartRef} className="space-y-2">
       <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1 text-xs text-slate-300 bg-[#0b101d] border border-[#232e48] rounded-xl px-3 py-2">
         <span className="font-mono text-indigo-300 flex items-center gap-1.5">
           {selected.wake_date}
           {selected.status === "estimated" && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
               平均補記
             </span>
           )}
         </span>
         <span className="font-mono text-[11px] sm:text-xs text-slate-400">
-          {selected.sleep_at ? formatTimeAMPM(selected.sleep_at) : "--"} →{" "}
-          {selected.wake_at ? formatTimeAMPM(selected.wake_at) : "--"}
+          {selected.sleep_at || "--"} → {selected.wake_at || "--"}
         </span>
         <span className="font-semibold text-teal-300 font-mono">
           {formatDurationShort(selected.duration_min ?? 0)}
@@ -418,7 +447,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
                 x={padLeft - 6}
                 y={y + 3.5}
                 textAnchor="end"
-                fontSize="10.5"
+                fontSize={AXIS_FONT}
                 fill={isGoal ? "#2dd4bf" : "#64748b"}
                 fontFamily="monospace"
               >
@@ -486,7 +515,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
                   x={p.x}
                   y={height - 6}
                   textAnchor={labelAnchor}
-                  fontSize="10"
+                  fontSize={AXIS_FONT}
                   fill="#64748b"
                   fontFamily="monospace"
                 >
@@ -521,6 +550,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
  */
 export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [chartRef, width] = useChartWidth();
   const nonEmptyRows = rows.filter((r) => r.stats.count > 0);
 
   if (rows.length === 0 || nonEmptyRows.length === 0) {
@@ -531,8 +561,7 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
     );
   }
 
-  const width = 460;
-  const height = 180;
+  const height = 185;
   const padLeft = 34;
   const padRight = 10;
   const padTop = 22;
@@ -553,13 +582,16 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
   yTicks.sort((a, b) => a - b);
 
   const stepW = plotW / rows.length;
-  const barW = Math.max(14, Math.min(34, stepW * 0.6));
+  const barW = Math.max(8, Math.min(34, stepW * 0.6));
+  // 窄螢幕（如 12 個月擠在 320px）時，標籤隔一個顯示、數值只顯示選取中的那根，避免文字重疊
+  const labelEvery = stepW >= 26 ? 1 : 2;
+  const showAllValues = stepW >= 30;
   const selectedRow =
     nonEmptyRows.find((r) => r.key === selectedKey) ||
     nonEmptyRows[nonEmptyRows.length - 1];
 
   return (
-    <div className="space-y-2">
+    <div ref={chartRef} className="space-y-2">
       <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1 text-xs text-slate-300 bg-[#0b101d] border border-[#232e48] rounded-xl px-3 py-2">
         <span className="font-mono font-semibold text-indigo-300">
           {selectedRow.key} ({selectedRow.stats.count} 筆實測)
@@ -595,7 +627,7 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
                 x={padLeft - 5}
                 y={y + 3.5}
                 textAnchor="end"
-                fontSize="10.5"
+                fontSize={AXIS_FONT}
                 fill={isGoal ? "#2dd4bf" : "#64748b"}
                 fontFamily="monospace"
               >
@@ -615,21 +647,23 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
                   x={x + barW / 2}
                   y={padTop + plotH - 6}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize={AXIS_FONT}
                   fill="#64748b"
                   fontFamily="monospace"
                 >
                   —
                 </text>
-                <text
-                  x={x + barW / 2}
-                  y={height - 6}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fill="#94a3b8"
-                >
-                  {r.label}
-                </text>
+                {idx % labelEvery === 0 && (
+                  <text
+                    x={x + barW / 2}
+                    y={height - 6}
+                    textAnchor="middle"
+                    fontSize={AXIS_FONT}
+                    fill="#94a3b8"
+                  >
+                    {r.label}
+                  </text>
+                )}
               </g>
             );
           }
@@ -657,33 +691,40 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
                 y={y}
                 width={barW}
                 height={h}
-                rx={5}
+                rx={Math.min(5, barW / 2)}
                 fill={fill}
                 opacity={isSelected ? 1 : 0.78}
                 stroke={isSelected ? "#f8fafc" : "none"}
                 strokeWidth={isSelected ? 1.5 : 0}
               />
-              <text
-                x={x + barW / 2}
-                y={y - 5}
-                textAnchor="middle"
-                fontSize="10"
-                fill={isSelected ? "#ffffff" : "#e2e8f0"}
-                fontWeight={isSelected ? "bold" : "normal"}
-                fontFamily="monospace"
-              >
-                {(avg / 60).toFixed(1)}h
-              </text>
-              <text
-                x={x + barW / 2}
-                y={height - 6}
-                textAnchor="middle"
-                fontSize="10"
-                fill={isSelected ? "#e2e8f0" : "#94a3b8"}
-                fontWeight={isSelected ? "bold" : "normal"}
-              >
-                {r.label}
-              </text>
+              {(showAllValues || isSelected) && (
+                <text
+                  x={Math.max(
+                    padLeft + 14,
+                    Math.min(width - padRight - 14, x + barW / 2)
+                  )}
+                  y={y - 5}
+                  textAnchor="middle"
+                  fontSize={AXIS_FONT}
+                  fill={isSelected ? "#ffffff" : "#e2e8f0"}
+                  fontWeight={isSelected ? "bold" : "normal"}
+                  fontFamily="monospace"
+                >
+                  {(avg / 60).toFixed(1)}h
+                </text>
+              )}
+              {idx % labelEvery === 0 && (
+                <text
+                  x={x + barW / 2}
+                  y={height - 6}
+                  textAnchor="middle"
+                  fontSize={AXIS_FONT}
+                  fill={isSelected ? "#e2e8f0" : "#94a3b8"}
+                  fontWeight={isSelected ? "bold" : "normal"}
+                >
+                  {r.label}
+                </text>
+              )}
             </g>
           );
         })}

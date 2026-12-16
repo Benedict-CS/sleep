@@ -20,8 +20,10 @@ import {
   exportLogsToClassicText,
   formatDurationLabel,
   parseSleepText,
+  planSleepImport,
 } from "@/lib/sleep-parser";
 import type { SleepLog } from "@/lib/types";
+import ErrorBanner from "@/components/ErrorBanner";
 
 export default function ImportPage() {
   const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
@@ -65,17 +67,24 @@ export default function ImportPage() {
   const parsed = rawText.trim()
     ? parseSleepText(rawText, parsedYear)
     : null;
+  // 預設只新增：與現有紀錄相同 id 或相同「起床日＋入睡＋起床＋午睡」者略過
+  const plan = parsed ? planSleepImport(parsed.logs, logs) : null;
 
   async function handleImport() {
-    if (!parsed || parsed.logs.length === 0) return;
+    if (!plan || plan.toInsert.length === 0) return;
     setImporting(true);
     setImportMsg(null);
     try {
-      const count = await bulkImportSleepLogs(parsed.logs, previewMode);
+      const count = await bulkImportSleepLogs(plan.toInsert, previewMode);
+      const serverSkipped = plan.toInsert.length - count;
       setImportMsg({
-        text: `成功匯入 ${count} 筆紀錄${
+        text: `已新增 ${count} 筆紀錄${
           previewMode ? "（預覽本機暫存）" : "至雲端資料庫"
-        }！`,
+        }${
+          plan.skipped.length + serverSkipped > 0
+            ? `，略過已存在 ${plan.skipped.length + serverSkipped} 筆`
+            : ""
+        }。`,
         isError: false,
       });
       await refresh();
@@ -114,16 +123,17 @@ export default function ImportPage() {
     const a = document.createElement("a");
     a.href = url;
     a.download = `sleep-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    // iOS 主畫面 PWA 需要時間開始下載，延遲釋放 object URL
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
     <div className="space-y-4">
       {loadError && (
-        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
-          {loadError}
-        </div>
+        <ErrorBanner message={loadError} onClose={() => setLoadError(null)} />
       )}
       {/* 1. 純文字匯入工具 */}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3">
@@ -150,21 +160,23 @@ export default function ImportPage() {
             onChange={(e) => setDefaultYear(e.target.value)}
             className="w-24 rounded-lg bg-[#080b14] border border-[#232e48] px-2.5 py-1.5 text-base font-mono text-slate-100 focus:outline-none focus:border-indigo-400"
           />
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                const { SLEEP_ALL_SEED_RAW } = await import("@/lib/sleep-seed");
-                setRawText(SLEEP_ALL_SEED_RAW);
-              } catch {
-                setImportMsg({ text: "載入預載資料失敗", isError: true });
-              }
-            }}
-            className="min-h-[38px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer active:scale-95"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            預載 2024–2026 全部紀錄
-          </button>
+          {authState?.isSeedOwner && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const { SLEEP_ALL_SEED_RAW } = await import("@/lib/sleep-seed");
+                  setRawText(SLEEP_ALL_SEED_RAW);
+                } catch {
+                  setImportMsg({ text: "載入預載資料失敗", isError: true });
+                }
+              }}
+              className="min-h-[40px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer active:scale-95"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              預載 2024–2026 全部紀錄
+            </button>
+          )}
         </div>
 
         <textarea
@@ -179,7 +191,11 @@ export default function ImportPage() {
           <div className="bg-[#0b101d] border border-[#232e48] rounded-xl p-3 space-y-2 text-xs">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-teal-300 font-semibold">
-                可匯入 {parsed.logs.length} 筆（含 {parsed.specials.length} 筆特殊日）
+                新增 {plan?.toInsert.length ?? 0} 筆、略過已存在{" "}
+                {plan?.skipped.length ?? 0} 筆
+                {parsed.specials.length > 0
+                  ? `（解析含 ${parsed.specials.length} 筆特殊日）`
+                  : ""}
               </span>
               <div className="flex items-center gap-3">
                 {parsed.comments.length > 0 && (
@@ -238,10 +254,14 @@ export default function ImportPage() {
             <button
               type="button"
               onClick={handleImport}
-              disabled={importing || parsed.logs.length === 0}
+              disabled={importing || !plan || plan.toInsert.length === 0}
               className="w-full min-h-[44px] py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer active:scale-[0.99]"
             >
-              {importing ? "匯入中…" : `確認匯入 ${parsed.logs.length} 筆`}
+              {importing
+                ? "匯入中…"
+                : plan && plan.toInsert.length > 0
+                ? `確認新增 ${plan.toInsert.length} 筆`
+                : "沒有新的紀錄可匯入"}
             </button>
           </div>
         )}

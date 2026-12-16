@@ -139,3 +139,13 @@ export async function getAuthenticatedUser(): Promise<string | null> {
     return null;
   }
 }
+
+export function getSeedOwner(): string {
+  return (
+    process.env.SLEEP_SEED_OWNER || process.env.SLEEP_USERNAME || "Benedict"
+  );
+}
+
+export function isSeedOwner(user: string | null | undefined): boolean {
+  return Boolean(user) && user!.toLowerCase() === getSeedOwner().toLowerCase();
+}

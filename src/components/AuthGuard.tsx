@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Moon, Sparkles } from "lucide-react";
 import {
@@ -9,6 +15,36 @@ import {
   setAuthHint,
   type AuthState,
 } from "@/lib/sleep-client";
+
+type PreviewKind = "no-auth" | "no-supabase" | null;
+const PreviewBannerContext = createContext<PreviewKind>(null);
+
+/**
+ * 預覽模式提示：放在 header 下方的內容區（由 layout 放進 <main>），
+ * 不再自行加 safe-area-top，避免與 sticky header 的安全區重複計算。
+ */
+export function PreviewBanner() {
+  const kind = useContext(PreviewBannerContext);
+  if (!kind) return null;
+  return (
+    <div className="mb-4 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 text-xs text-amber-200 text-center">
+      {kind === "no-auth" ? (
+        <>
+          預覽模式（已預載 2026 紀錄）：尚未設定{" "}
+          <code className="font-mono text-amber-300">SUPABASE_URL</code> 與{" "}
+          <code className="font-mono text-amber-300">SUPABASE_SECRET_KEY</code>
+          ，目前變更暫存於本機瀏覽器。
+        </>
+      ) : (
+        <>
+          預覽模式：尚未設定{" "}
+          <code className="font-mono text-amber-300">SUPABASE_URL</code>
+          ，目前暫存於本機。
+        </>
+      )}
+    </div>
+  );
+}
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -100,7 +136,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           }
         );
         await refresh();
-        router.replace("/settings");
+        router.replace("/");
       }
     } catch {
       setError("網路連線異常，請重試");
@@ -123,15 +159,9 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   // If server secret isn't configured yet, allow preview mode with a clear banner
   if (!state.authConfigured) {
     return (
-      <>
-        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-xs text-amber-200 text-center">
-          預覽模式（已預載 2026 紀錄）：尚未設定{" "}
-          <code className="font-mono text-amber-300">SUPABASE_URL</code> 與{" "}
-          <code className="font-mono text-amber-300">SUPABASE_SECRET_KEY</code>
-          ，目前變更暫存於本機瀏覽器。
-        </div>
+      <PreviewBannerContext.Provider value="no-auth">
         {children}
-      </>
+      </PreviewBannerContext.Provider>
     );
   }
 
@@ -218,14 +248,10 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
-      {!state.supabaseConfigured && (
-        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-xs text-amber-200 text-center">
-          預覽模式：尚未設定{" "}
-          <code className="font-mono text-amber-300">SUPABASE_URL</code>，目前暫存於本機。
-        </div>
-      )}
+    <PreviewBannerContext.Provider
+      value={state.supabaseConfigured ? null : "no-supabase"}
+    >
       {children}
-    </>
+    </PreviewBannerContext.Provider>
   );
 }

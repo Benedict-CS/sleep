@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { X } from "lucide-react";
 import {
   deleteSleepLog,
@@ -10,10 +10,13 @@ import {
 import {
   calcDurationMinutes,
   formatDurationChinese,
+  formatDurationShort,
   parseSleepText,
   timeToMinutes,
 } from "@/lib/sleep-parser";
 import {
+  getDefaultSleepDateForWakeDate,
+  getLocalDateString,
   getSleepDateForLog,
   getWakeDateForSleep,
   buildEstimatedLogForDate,
@@ -28,34 +31,53 @@ export interface SleepLogModalProps {
   logs: SleepLog[];
   previewMode: boolean;
   editingLog: SleepLog | null;
-  initialDate: string;
+  /** 新增紀錄時的「起床日」（歸屬日）；入睡日期會依時間自動推算。 */
+  initialWakeDate: string;
+  /** 編輯進行中紀錄時，直接以「正常睡眠」+ 現在時間作為起床時間開啟。 */
+  startAsCompleted?: boolean;
+  notice?: string | null;
   onClose: () => void;
-  onSaved: (savedDate: string) => Promise<void> | void;
+  onSaved: (savedDate: string, message: string) => Promise<void> | void;
+}
+
+function mmdd(ymd: string): string {
+  return ymd.slice(5).replace("-", "/");
 }
 
 export default function SleepLogModal({
   logs,
   previewMode,
   editingLog,
-  initialDate,
+  initialWakeDate,
+  startAsCompleted = false,
+  notice = null,
   onClose,
   onSaved,
 }: SleepLogModalProps) {
-  const [formDate, setFormDate] = useState(
-    () => (editingLog ? getSleepDateForLog(editingLog) : initialDate)
-  );
   const [formSleepAt, setFormSleepAt] = useState(
     () =>
       editingLog?.sleep_at ||
       getSleepPreferences(getAuthHint()?.user).bedtime
   );
-  const [formWakeAt, setFormWakeAt] = useState(
-    () =>
+  const [formWakeAt, setFormWakeAt] = useState(() => {
+    if (startAsCompleted && editingLog?.status === "in_progress") {
+      return roundCurrentTimeForUser(new Date(), getAuthHint()?.user);
+    }
+    return (
       editingLog?.wake_at ||
       getSleepPreferences(getAuthHint()?.user).wakeTime
+    );
+  });
+  // 新增時以「起床日」為錨點：跨午夜（入睡晚於起床）則入睡日期預設為前一天
+  const [formDate, setFormDate] = useState(() =>
+    editingLog
+      ? getSleepDateForLog(editingLog)
+      : getDefaultSleepDateForWakeDate(initialWakeDate, formSleepAt, formWakeAt)
   );
-  const [formStatus, setFormStatus] = useState<SleepStatus>(
-    () => editingLog?.status || "normal"
+  const [formStatus, setFormStatus] = useState<SleepStatus>(() =>
+    startAsCompleted && editingLog?.status === "in_progress"
+      ? "normal"
+      : editingLog?.status || "normal"
   );
   const [formIsNap, setFormIsNap] = useState(
     () => Boolean(editingLog?.is_nap)
@@ -67,11 +89,17 @@ export default function SleepLogModal({
     useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const wakeEditedByUserRef = useRef(false);
+  const wakeEditedByUserRef = useRef(
+    Boolean(startAsCompleted && editingLog?.status === "in_progress")
+  );
+  const dateTouchedRef = useRef(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const [viewportBox, setViewportBox] = useState<{
+    top: number;
+    height: number;
+  } | null>(null);
 
   useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !savingRef.current) {
         onClose();
@@ -79,16 +107,105 @@ export default function SleepLogModal({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose]);
+
+  // iOS 15：overflow:hidden 鎖不住背景捲動，改以 position:fixed 鎖住 body 並在關閉時還原位置
+  useEffect(() => {
+    const body = document.body;
+    const scrollY = window.scrollY;
+    const prev = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+    return () => {
+      body.style.position = prev.position;
+      body.style.top = prev.top;
+      body.style.left = prev.left;
+      body.style.right = prev.right;
+      body.style.width = prev.width;
+      body.style.overflow = prev.overflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
+
+  // iOS 鍵盤彈出時，以 visualViewport 事件（非輪詢）讓視窗只佔可見區域，避免欄位與儲存鈕被遮住
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const covered = window.innerHeight - vv.height;
+      setViewportBox(
+        covered > 80 ? { top: vv.offsetTop, height: vv.height } : null
+      );
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    let timer: number | undefined;
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target;
+      if (
+        !(target instanceof HTMLInputElement) &&
+        !(target instanceof HTMLSelectElement) &&
+        !(target instanceof HTMLTextAreaElement)
+      ) {
+        return;
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        try {
+          target.scrollIntoView({ block: "center" });
+        } catch {}
+      }, 300);
+    };
+    form.addEventListener("focusin", onFocusIn);
+    return () => {
+      window.clearTimeout(timer);
+      form.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
+
+  /** 新增紀錄且使用者未手動改過日期時，讓入睡日期跟著時間變動，維持起床日不變 */
+  function syncDateToWakeAnchor(
+    status: SleepStatus,
+    sleepAt: string,
+    wakeAt: string
+  ) {
+    if (editingLog || dateTouchedRef.current) return;
+    setFormDate(
+      status === "special" || status === "in_progress"
+        ? initialWakeDate
+        : getDefaultSleepDateForWakeDate(initialWakeDate, sleepAt, wakeAt)
+    );
+  }
 
   const isDefaultEstimatedNote = (note: string) =>
     /^平均補記(?:\s*\([^)]+\))?$/.test(note.trim());
 
   function handleUserChangeSleepAt(val: string) {
     setFormSleepAt(val);
+    syncDateToWakeAnchor(formStatus, val, formWakeAt);
     if (formStatus === "estimated" && val !== formSleepAt) {
       setFormStatus("normal");
       setAutoSwitchedFromEstimated(true);
@@ -101,6 +218,7 @@ export default function SleepLogModal({
   function handleUserChangeWakeAt(val: string) {
     wakeEditedByUserRef.current = true;
     setFormWakeAt(val);
+    syncDateToWakeAnchor(formStatus, formSleepAt, val);
     if (formStatus === "estimated" && val !== formWakeAt) {
       setFormStatus("normal");
       setAutoSwitchedFromEstimated(true);
@@ -123,16 +241,37 @@ export default function SleepLogModal({
     setAutoSwitchedFromEstimated(false);
     if (est.sleep_at) setFormSleepAt(est.sleep_at);
     if (est.wake_at) setFormWakeAt(est.wake_at);
+    if (est.sleep_at && est.wake_at) {
+      // 以目標起床日為準，避免補記時間跨午夜後歸屬日跑掉
+      setFormDate(
+        getDefaultSleepDateForWakeDate(targetDate, est.sleep_at, est.wake_at)
+      );
+    }
     setFormNote(est.note || "平均補記 (±7日)");
   }
 
-  function applyQuickLine(val: string) {
-    setQuickLine(val);
+  /**
+   * 快速貼上：輸入過程中只在解析出「完整的入睡＋起床時間」時才自動套用；
+   * 其他情況（如特殊日文字）需按「套用」才會生效，避免打字到一半就切成特殊日。
+   */
+  function applyQuickLine(val: string, explicit: boolean) {
     if (!val.trim()) return;
     const year = parseInt(formDate.slice(0, 4), 10) || new Date().getFullYear();
     const parsed = parseSleepText(val, year);
     const first = parsed.logs[0];
+    const isComplete =
+      Boolean(first) &&
+      first.status !== "special" &&
+      Boolean(first.sleep_at) &&
+      Boolean(first.wake_at);
+    if (!explicit && !isComplete) return;
+    if (!first) {
+      setFormError("無法解析這行文字，請確認格式（例：12/02 01:15 08:15）");
+      return;
+    }
+    setFormError(null);
     if (first) {
+      dateTouchedRef.current = true;
       setFormDate(getSleepDateForLog(first));
       setAutoSwitchedFromEstimated(false);
       if (first.status === "special") {
@@ -306,7 +445,12 @@ export default function SleepLogModal({
           await deleteSleepLog(delId, previewMode);
         }
       }
-      await onSaved(recordDate);
+      const message = isSpecial
+        ? `已儲存 · ${mmdd(recordDate)} ${log.note || "特殊日"}`
+        : isInProgress
+        ? `已更新入睡時間 ${formSleepAt}`
+        : `已記錄 ${formatDurationShort(dur ?? 0)} · ${mmdd(recordDate)} 起床`;
+      await onSaved(recordDate, message);
     } catch (err: any) {
       setFormError(err?.message || "儲存失敗");
     } finally {
@@ -344,6 +488,12 @@ export default function SleepLogModal({
     formStatus === "special" || formStatus === "in_progress"
       ? formDate
       : getWakeDateForSleep(formDate, formSleepAt, formWakeAt);
+  const isFutureDate =
+    isValidDateYMD(attributedDate) && attributedDate > getLocalDateString();
+
+  const overlayStyle: CSSProperties | undefined = viewportBox
+    ? { top: viewportBox.top, height: viewportBox.height, bottom: "auto" }
+    : undefined;
 
   return (
     <div
@@ -352,11 +502,17 @@ export default function SleepLogModal({
           onClose();
         }
       }}
+      style={overlayStyle}
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
     >
       <form
+        ref={formRef}
         onSubmit={handleSaveForm}
-        className="sleep-log-modal w-full max-w-md sm:max-w-lg bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain"
+        className={`sleep-log-modal w-full max-w-md sm:max-w-lg bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 sm:pb-5 space-y-4 overflow-y-auto overscroll-contain ${
+          viewportBox
+            ? "max-h-full pb-5"
+            : "max-h-[90%] pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        }`}
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-100">
@@ -372,18 +528,37 @@ export default function SleepLogModal({
           </button>
         </div>
 
+        {notice && (
+          <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            {notice}
+          </div>
+        )}
+
         {!editingLog && (
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">
               快速貼上單行文字（可選）
             </label>
-            <input
-              type="text"
-              value={quickLine}
-              onChange={(e) => applyQuickLine(e.target.value)}
-              placeholder="例：12/02 01:15a.m. 08:15a.m."
-              className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-200 font-mono focus:outline-none focus:border-indigo-400"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={quickLine}
+                onChange={(e) => {
+                  setQuickLine(e.target.value);
+                  applyQuickLine(e.target.value, false);
+                }}
+                placeholder="例：12/02 01:15 08:15"
+                className="flex-1 min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-200 font-mono focus:outline-none focus:border-indigo-400"
+              />
+              <button
+                type="button"
+                onClick={() => applyQuickLine(quickLine, true)}
+                disabled={!quickLine.trim()}
+                className="shrink-0 min-h-[44px] px-3.5 rounded-xl bg-[#151d30] border border-[#232e48] text-indigo-300 text-sm font-semibold disabled:opacity-40 cursor-pointer active:scale-95"
+              >
+                套用
+              </button>
+            </div>
           </div>
         )}
 
@@ -395,15 +570,13 @@ export default function SleepLogModal({
             <input
               type="date"
               value={formDate}
-              onChange={(e) => setFormDate(e.target.value)}
+              onChange={(e) => {
+                dateTouchedRef.current = true;
+                setFormDate(e.target.value);
+              }}
               required
               className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
             />
-            {formStatus !== "special" && (
-              <p className="mt-1 text-[10px] text-slate-500">
-                跨午夜的紀錄會自動歸到隔天的起床日。
-              </p>
-            )}
           </div>
           <div className="min-w-0">
             <label className="block text-xs text-slate-400 mb-1">類型</label>
@@ -414,6 +587,7 @@ export default function SleepLogModal({
                 const prevStatus = formStatus;
                 setFormStatus(nextStatus);
                 setAutoSwitchedFromEstimated(false);
+                syncDateToWakeAnchor(nextStatus, formSleepAt, formWakeAt);
                 if (nextStatus === "estimated") {
                   setFormIsNap(false);
                 } else if (prevStatus === "estimated" && isDefaultEstimatedNote(formNote)) {
@@ -456,7 +630,7 @@ export default function SleepLogModal({
                 <button
                   type="button"
                   onClick={fillWithNearbyAvg}
-                  className="text-xs px-3 py-1.5 min-h-[36px] rounded-lg bg-[#151d30] border border-[#232e48] text-indigo-300 hover:text-indigo-200 cursor-pointer active:scale-95"
+                  className="text-xs px-3 py-1.5 min-h-[40px] rounded-lg bg-[#151d30] border border-[#232e48] text-indigo-300 hover:text-indigo-200 cursor-pointer active:scale-95"
                 >
                   帶入該日前後 ±7 天平均
                 </button>
@@ -502,6 +676,20 @@ export default function SleepLogModal({
                     {formatDurationChinese(previewDur)}
                   </span>
                 </div>
+                {isValidDateYMD(attributedDate) && (
+                  <div className="px-1 text-sm text-slate-300">
+                    歸屬：
+                    <span className="font-mono font-bold text-indigo-200">
+                      {mmdd(attributedDate)}
+                    </span>
+                    （起床日）
+                  </div>
+                )}
+                {isFutureDate && (
+                  <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+                    提醒：起床日 {mmdd(attributedDate)} 晚於今天，請確認入睡日期是否正確。
+                  </div>
+                )}
                 {previewDur === 0 && (
                   <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
                     提醒：入睡與起床時間相同（0 分鐘），請確認是否需要調整。
@@ -534,6 +722,12 @@ export default function SleepLogModal({
               標記為日間小睡 / 午睡（不計入夜眠平均；同日多段夜眠請勿勾選）
             </label>
           </>
+        )}
+
+        {formStatus === "special" && isFutureDate && (
+          <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            提醒：紀錄日 {mmdd(attributedDate)} 晚於今天，請確認日期是否正確。
+          </div>
         )}
 
         <div>

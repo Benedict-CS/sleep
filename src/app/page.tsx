@@ -12,7 +12,6 @@ import {
   Plus,
   Sun,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   deleteSleepLog,
@@ -25,18 +24,20 @@ import {
   calcDurationMinutes,
   exportLogsToClassicText,
   formatDurationShort,
-  formatTimeAMPM,
 } from "@/lib/sleep-parser";
 import {
+  LONG_IN_PROGRESS_MINUTES,
   computeSleepStats,
-  formatSleepDateTimeRange,
+  getInProgressElapsedMinutes,
   getWakeDateForSleep,
   getLocalDateString,
   offsetMinutesToTime,
-  roundCurrentTimeForUser,
+  roundCurrentDateTimeForUser,
 } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
+import ErrorBanner from "@/components/ErrorBanner";
+import Toast, { useToast } from "@/components/Toast";
 
 function shiftMonth(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split("-").map((n) => parseInt(n, 10));
@@ -61,9 +62,12 @@ export default function HomePage() {
   // Modal state
   const [showForm, setShowForm] = useState(false);
   const [editingLog, setEditingLog] = useState<SleepLog | null>(null);
-  const [modalInitialDate, setModalInitialDate] = useState(() =>
+  const [modalInitialWakeDate, setModalInitialWakeDate] = useState(() =>
     getLocalDateString()
   );
+  const [modalNotice, setModalNotice] = useState<string | null>(null);
+  const [modalStartAsCompleted, setModalStartAsCompleted] = useState(false);
+  const { toast, showToast, clearToast } = useToast();
 
   const refresh = useCallback(async (force = false) => {
     try {
@@ -113,13 +117,21 @@ export default function HomePage() {
 
   function openNewForm() {
     setEditingLog(null);
-    setModalInitialDate(getLocalDateString());
+    // 「記一筆睡眠」預設記錄「今天起床」的這一晚
+    setModalInitialWakeDate(getLocalDateString());
+    setModalNotice(null);
+    setModalStartAsCompleted(false);
     setShowForm(true);
   }
 
-  function openEditForm(log: SleepLog) {
+  function openEditForm(
+    log: SleepLog,
+    options?: { notice?: string; startAsCompleted?: boolean }
+  ) {
     setEditingLog(log);
-    setModalInitialDate(log.wake_date);
+    setModalInitialWakeDate(log.wake_date);
+    setModalNotice(options?.notice ?? null);
+    setModalStartAsCompleted(Boolean(options?.startAsCompleted));
     setShowForm(true);
   }
 
@@ -129,15 +141,19 @@ export default function HomePage() {
     savingRef.current = true;
     setSaving(true);
     try {
-      const today = getLocalDateString();
-      const nowTime = roundCurrentTimeForUser(new Date(), getAuthHint()?.user);
+      // 取整若跨過午夜（如 23:58 → 00:00），日期一併進到隔天
+      const rounded = roundCurrentDateTimeForUser(
+        new Date(),
+        getAuthHint()?.user
+      );
+      const sleepDate = rounded.date;
       const nowIso = new Date().toISOString();
       const log: SleepLog = {
         id: `sleep_live_${Date.now()}`,
-        wake_date: today,
-        month_key: today.slice(0, 7),
-        year: parseInt(today.slice(0, 4), 10),
-        sleep_at: nowTime,
+        wake_date: sleepDate,
+        month_key: sleepDate.slice(0, 7),
+        year: parseInt(sleepDate.slice(0, 4), 10),
+        sleep_at: rounded.time,
         wake_at: null,
         duration_min: null,
         status: "in_progress",
@@ -148,6 +164,7 @@ export default function HomePage() {
       };
       await saveSleepLog(log, previewMode);
       await refresh(true);
+      showToast(`已開始記錄 · ${rounded.time} 入睡`);
     } catch (err: any) {
       setError(err?.message || "開始睡眠紀錄失敗");
     } finally {
@@ -158,11 +175,26 @@ export default function HomePage() {
 
   async function handleWakeUp(liveLog: SleepLog, asNap = false) {
     if (savingRef.current) return;
+    // 只比 HH:MM 會把「隔了一整天才按起床」誤算成很短的睡眠；改用實際經過時間判斷
+    const now = new Date();
+    const elapsedMin = getInProgressElapsedMinutes(liveLog, now);
+    if (elapsedMin > LONG_IN_PROGRESS_MINUTES) {
+      openEditForm(liveLog, {
+        startAsCompleted: true,
+        notice: `這筆睡眠已進行約 ${Math.floor(
+          elapsedMin / 60
+        )} 小時，可能忘了按「起床了」。請確認入睡日期與起床時間後再儲存。`,
+      });
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
-      const today = getLocalDateString();
-      const wakeTime = roundCurrentTimeForUser(new Date(), getAuthHint()?.user);
+      const today = getLocalDateString(now);
+      const wakeTime = roundCurrentDateTimeForUser(
+        now,
+        getAuthHint()?.user
+      ).time;
       const sleepAt = liveLog.sleep_at || "01:00";
       const sleepDate = liveLog.wake_date || today;
       const wakeDate = getWakeDateForSleep(sleepDate, sleepAt, wakeTime);
@@ -242,6 +274,11 @@ export default function HomePage() {
       }
       setMonthKey(wakeDate.slice(0, 7));
       await refresh(true);
+      showToast(
+        `已記錄${isNap ? "午睡" : ""} ${formatDurationShort(dur)} · ${wakeDate
+          .slice(5)
+          .replace("-", "/")} 起床`
+      );
     } catch (err: any) {
       setError(err?.message || "完成起床紀錄失敗");
     } finally {
@@ -258,6 +295,7 @@ export default function HomePage() {
     try {
       await deleteSleepLog(id, previewMode);
       await refresh(true);
+      showToast("已取消這次紀錄");
     } catch (err: any) {
       setError(err?.message || "取消失敗");
     } finally {
@@ -273,6 +311,7 @@ export default function HomePage() {
     try {
       await deleteSleepLog(id, previewMode);
       await refresh(true);
+      showToast("已刪除");
     } catch (err: any) {
       setError(err?.message || "刪除失敗");
     } finally {
@@ -298,11 +337,7 @@ export default function HomePage() {
 
   return (
     <div className="space-y-4">
-      {error && (
-        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
-          {error}
-        </div>
-      )}
+      {error && <ErrorBanner message={error} onClose={() => setError(null)} />}
 
       {/* 1. 即時睡眠打卡卡片 */}
       {inProgressLog ? (
@@ -313,7 +348,7 @@ export default function HomePage() {
                 <Moon className="w-4 h-4 animate-pulse" />
                 正在睡眠中
                 {inProgressLog.is_nap && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
+                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
                     午睡
                   </span>
                 )}
@@ -325,9 +360,7 @@ export default function HomePage() {
                 <span>
                   入睡時間：
                   <span className="font-mono font-bold text-white ml-1">
-                    {inProgressLog.sleep_at
-                      ? formatTimeAMPM(inProgressLog.sleep_at)
-                      : "--"}
+                    {inProgressLog.sleep_at || "--"}
                   </span>
                 </span>
               </div>
@@ -345,11 +378,9 @@ export default function HomePage() {
               <button
                 onClick={() => handleCancelInProgress(inProgressLog.id)}
                 disabled={saving}
-                className="min-w-[40px] min-h-[40px] p-2 flex items-center justify-center rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-50 active:scale-95"
-                title="取消此次睡眠"
-                aria-label="取消此次睡眠"
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-400 hover:text-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50 active:scale-95 whitespace-nowrap"
               >
-                <X className="w-4 h-4" />
+                取消紀錄
               </button>
             </div>
           </div>
@@ -411,7 +442,7 @@ export default function HomePage() {
               {monthKey !== currentMonthKey && (
                 <button
                   onClick={() => setMonthKey(currentMonthKey)}
-                  className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+                  className="min-h-[40px] text-xs px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
                 >
                   回到本月
                 </button>
@@ -447,7 +478,7 @@ export default function HomePage() {
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
           <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
-            <div className="text-[10px] text-slate-400">平均時長</div>
+            <div className="text-[11px] text-slate-400">平均時長</div>
             <div className="text-sm font-bold text-teal-300 font-mono mt-0.5">
               {monthStats.count > 0
                 ? formatDurationShort(monthStats.avgDurationMin)
@@ -455,7 +486,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
-            <div className="text-[10px] text-slate-400">平均入睡</div>
+            <div className="text-[11px] text-slate-400">平均入睡</div>
             <div className="text-sm font-bold text-indigo-300 font-mono mt-0.5">
               {monthStats.count > 0
                 ? offsetMinutesToTime(monthStats.avgSleepOffsetMin)
@@ -463,7 +494,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
-            <div className="text-[10px] text-slate-400">平均起床</div>
+            <div className="text-[11px] text-slate-400">平均起床</div>
             <div className="text-sm font-bold text-slate-200 font-mono mt-0.5">
               {monthStats.count > 0
                 ? offsetMinutesToTime(monthStats.avgWakeMin)
@@ -471,7 +502,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="bg-[#0b101d] border border-[#232e48] rounded-xl py-2.5 px-2">
-            <div className="text-[10px] text-slate-400">≥7h 達標</div>
+            <div className="text-[11px] text-slate-400">≥7h 達標</div>
             <div className="text-sm font-bold text-slate-100 font-mono mt-0.5">
               {monthStats.count > 0 ? `${monthStats.goalMetPct}%` : "--"}
             </div>
@@ -488,7 +519,7 @@ export default function HomePage() {
           {monthLogs.length > 0 && (
             <button
               onClick={handleCopyMonth}
-              className="flex items-center gap-1 py-1 px-2 rounded-lg text-xs text-indigo-300 hover:text-indigo-200 hover:bg-[#101626] cursor-pointer"
+              className="min-h-[40px] flex items-center gap-1 py-1 px-2.5 rounded-lg text-xs text-indigo-300 hover:text-indigo-200 hover:bg-[#101626] cursor-pointer"
             >
               {copied ? (
                 <>
@@ -526,9 +557,9 @@ export default function HomePage() {
                   : log.is_nap
                   ? "text-sky-300 bg-sky-500/15 border-sky-400/30"
                   : dur >= 420
-                  ? "text-teal-300 bg-teal-500/12 border-teal-400/25"
+                  ? "text-teal-300 bg-teal-500/10 border-teal-400/25"
                   : dur >= 360
-                  ? "text-indigo-300 bg-indigo-500/12 border-indigo-400/25"
+                  ? "text-indigo-300 bg-indigo-500/10 border-indigo-400/25"
                   : "text-amber-300 bg-amber-500/15 border-amber-400/30";
 
               return (
@@ -555,8 +586,11 @@ export default function HomePage() {
                         </>
                       ) : (
                         <>
-                          <span className="font-mono text-xs text-slate-300">
-                            {formatSleepDateTimeRange(log)}
+                          <span className="font-mono text-xs font-bold text-slate-200 whitespace-nowrap">
+                            {log.wake_date.slice(5).replace("-", "/")}
+                          </span>
+                          <span className="font-mono text-xs text-slate-300 whitespace-nowrap">
+                            {log.sleep_at || "--"} → {log.wake_at || "--"}
                           </span>
                           <span
                             className={`font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full border ${badgeColor}`}
@@ -564,12 +598,12 @@ export default function HomePage() {
                             {formatDurationShort(dur)}
                           </span>
                           {isEst && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-200">
                               平均補記
                             </span>
                           )}
                           {log.is_nap && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25">
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25">
                               午睡
                             </span>
                           )}
@@ -612,15 +646,20 @@ export default function HomePage() {
           logs={logs}
           previewMode={previewMode}
           editingLog={editingLog}
-          initialDate={modalInitialDate}
+          initialWakeDate={modalInitialWakeDate}
+          startAsCompleted={modalStartAsCompleted}
+          notice={modalNotice}
           onClose={() => setShowForm(false)}
-          onSaved={async (savedDate) => {
+          onSaved={async (savedDate, message) => {
             setShowForm(false);
             setMonthKey(savedDate.slice(0, 7));
             await refresh(true);
+            showToast(message);
           }}
         />
       )}
+
+      <Toast toast={toast} onDone={clearToast} />
     </div>
   );
 }

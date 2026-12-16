@@ -72,12 +72,6 @@ button {
   scrollbar-width: none;
 }
 
-@supports not (height: 1dvh) {
-  .sleep-log-modal {
-    max-height: 90vh;
-  }
-}
-
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

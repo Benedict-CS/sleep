@@ -25,19 +25,30 @@ export default function SettingsPage() {
   );
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   async function handleLogout() {
+    if (loggingOut) return;
+    if (!confirm("確定要登出嗎？")) return;
+    setLogoutError(null);
+    setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", {
+      const res = await fetch("/api/auth/logout", {
         method: "POST",
         credentials: "include",
       });
-    } finally {
-      clearSleepClientCache();
-      clearAuthHint();
-      window.dispatchEvent(new CustomEvent("sleep:logged_out"));
-      router.replace("/");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      // 離線時伺服器 cookie 無法清除，保留登入狀態避免下次連線又自動登入造成混淆
+      setLogoutError("需連線才能登出，請確認網路後再試。");
+      setLoggingOut(false);
+      return;
     }
+    clearSleepClientCache();
+    clearAuthHint();
+    window.dispatchEvent(new CustomEvent("sleep:logged_out"));
+    router.replace("/");
   }
 
   useEffect(() => {
@@ -77,9 +88,9 @@ export default function SettingsPage() {
           <Settings className="w-4 h-4 text-indigo-300" />
           設定
         </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          {auth?.user ? `帳號：${auth.user}` : "偏好設定只儲存在此裝置"}
-        </p>
+        {auth?.user && (
+          <p className="text-xs text-slate-400 mt-1">帳號：{auth.user}</p>
+        )}
       </div>
 
       <form
@@ -94,6 +105,7 @@ export default function SettingsPage() {
           <p className="text-[11px] text-slate-400 mt-1">
             用於「記一筆睡眠」的預設值；「準備睡覺」仍會記錄按下當下的時間。
           </p>
+          <p className="text-[11px] text-slate-500 mt-1">偏好只儲存在此裝置</p>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -156,14 +168,22 @@ export default function SettingsPage() {
         <ArrowRight className="w-4 h-4 text-indigo-300 shrink-0" />
       </Link>
       {auth?.authenticated && (
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer active:scale-[0.99]"
-        >
-          <LogOut className="w-4 h-4" />
-          登出 ({auth.user})
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer disabled:opacity-50 active:scale-[0.99]"
+          >
+            <LogOut className="w-4 h-4" />
+            {loggingOut ? "登出中…" : `登出 (${auth.user})`}
+          </button>
+          {logoutError && (
+            <p className="text-xs text-rose-300 text-center" role="alert">
+              {logoutError}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

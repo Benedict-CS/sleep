@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser } from "@/lib/server/auth";
+import { getAuthenticatedUser, isSeedOwner } from "@/lib/server/auth";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
 import { getSeedSleepLogs } from "@/lib/sleep-seed";
 import type { SleepLog } from "@/lib/types";
 
 const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 200;
+// Delta 同步回溯重疊秒數：避免同一毫秒寫入或時鐘誤差漏抓；客戶端以 id 合併，重複無害
+const SINCE_OVERLAP_MS = 5_000;
 const SELECT_COLUMNS =
   "id,wake_date,month_key,year,sleep_at,wake_at,duration_min,reported_duration_min,status,is_nap,note,created_at,updated_at,deleted_at";
 
@@ -28,7 +30,13 @@ export async function GET(req: Request) {
     }
 
     const { searchParams } = new URL(req.url);
-    const since = searchParams.get("since");
+    const rawSince = searchParams.get("since");
+    const sinceMs = rawSince ? Date.parse(rawSince) : NaN;
+    const since = rawSince
+      ? Number.isFinite(sinceMs)
+        ? new Date(sinceMs - SINCE_OVERLAP_MS).toISOString()
+        : rawSince
+      : null;
     const supabase = getSupabaseAdmin();
 
     const rows: SleepLog[] = [];
@@ -75,12 +83,8 @@ export async function GET(req: Request) {
           );
         }
 
-        const seedOwner =
-          process.env.SLEEP_SEED_OWNER ||
-          process.env.SLEEP_USERNAME ||
-          "Benedict";
         if (
-          user.toLowerCase() === seedOwner.toLowerCase() &&
+          isSeedOwner(user) &&
           typeof existingTotalCount === "number" &&
           existingTotalCount === 0
         ) {
@@ -176,7 +180,12 @@ export async function POST(req: Request) {
     if (action === "bulk_upsert") {
       const logs = Array.isArray(body?.logs) ? (body.logs as SleepLog[]) : [];
       if (logs.length === 0) {
-        return NextResponse.json({ success: true, count: 0 });
+        return NextResponse.json({
+          success: true,
+          count: 0,
+          insertedIds: [],
+          skipped: 0,
+        });
       }
 
       for (const l of logs) {
@@ -193,6 +202,9 @@ export async function POST(req: Request) {
         }
       }
 
+      // 只新增：已存在的 id（含 App 內編輯過或已刪除的紀錄）一律略過，
+      // 不覆蓋內容、也不會把 deleted_at 改回 null 讓刪除的紀錄復活。
+      const insertedIds: string[] = [];
       for (let i = 0; i < logs.length; i += CHUNK_SIZE) {
         const chunk = logs.slice(i, i + CHUNK_SIZE).map((l) => ({
           ...l,
@@ -202,9 +214,15 @@ export async function POST(req: Request) {
           updated_at: now,
           deleted_at: null,
         }));
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from("sleep_logs")
-          .upsert(chunk, { onConflict: "user_id,id" });
+          .upsert(chunk, { onConflict: "user_id,id", ignoreDuplicates: true })
+          .select("id");
+        if (!error) {
+          for (const row of (data || []) as { id: string }[]) {
+            insertedIds.push(row.id);
+          }
+        }
         if (error) {
           return NextResponse.json(
             { error: `批次匯入失敗 (第 ${i + 1} 筆起): ${error.message}` },
@@ -213,7 +231,12 @@ export async function POST(req: Request) {
         }
       }
 
-      return NextResponse.json({ success: true, count: logs.length });
+      return NextResponse.json({
+        success: true,
+        count: insertedIds.length,
+        insertedIds,
+        skipped: logs.length - insertedIds.length,
+      });
     }
 
     if (action === "delete") {

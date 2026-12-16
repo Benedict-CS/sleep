@@ -12,6 +12,7 @@ const AUTH_USER_KEY = "sleep_auth_user_v1";
 export interface AuthState {
   authenticated: boolean;
   user: string | null;
+  isSeedOwner?: boolean;
   authConfigured: boolean;
   supabaseConfigured: boolean;
 }
@@ -439,6 +440,10 @@ export async function saveSleepLog(
   else cachedAt = 0;
 }
 
+/**
+ * 批次匯入（只新增）：伺服器以 ignoreDuplicates 略過已存在的 id，
+ * 不覆蓋既有／已刪除紀錄。回傳實際新增筆數。
+ */
 export async function bulkImportSleepLogs(
   logs: SleepLog[],
   previewMode: boolean
@@ -448,12 +453,15 @@ export async function bulkImportSleepLogs(
   if (previewMode) {
     const existing = await getPreviewLogs();
     const map = new Map(existing.map((l) => [l.id, l]));
+    let inserted = 0;
     for (const l of logs) {
+      if (map.has(l.id)) continue;
       map.set(l.id, { ...l, updated_at: new Date().toISOString(), deleted_at: null });
+      inserted++;
     }
     savePreviewLogs(Array.from(map.values()));
     notifySleepDataChanged();
-    return logs.length;
+    return inserted;
   }
 
   let res: Response;
@@ -476,16 +484,21 @@ export async function bulkImportSleepLogs(
   }
 
   mutationEpoch++;
+  const insertedIds = new Set<string>(
+    Array.isArray(data?.insertedIds) ? (data.insertedIds as string[]) : []
+  );
   if (cachedLogs !== null) {
     const map = new Map(cachedLogs.map((l) => [l.id, l]));
     for (const l of logs) {
-      map.set(l.id, { ...l, deleted_at: null });
+      if (insertedIds.has(l.id) && !map.has(l.id)) {
+        map.set(l.id, { ...l, deleted_at: null });
+      }
     }
     cachedLogs = sortActiveLogs(Array.from(map.values()));
     writeCloudCache(cachedLogs, cachedMaxUpdatedAt);
   }
   notifySleepDataChanged();
-  return data?.count ?? logs.length;
+  return typeof data?.count === "number" ? data.count : insertedIds.size;
 }
 
 export async function deleteSleepLog(

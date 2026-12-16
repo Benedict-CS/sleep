@@ -15,6 +15,7 @@ import {
   offsetMinutesToTime,
 } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
+import ErrorBanner from "@/components/ErrorBanner";
 
 export default function AnalyticsPage() {
   const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
@@ -69,16 +70,12 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-4">
-      {error && (
-        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs rounded-xl px-3 py-2">
-          {error}
-        </div>
-      )}
+      {error && <ErrorBanner message={error} onClose={() => setError(null)} />}
       {/* 年份篩選 */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
           onClick={() => setSelectedYear("all")}
-          className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border cursor-pointer active:scale-95 ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border cursor-pointer active:scale-95 ${
             effectiveSelectedYear === "all"
               ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
               : "bg-[#101626] border-[#232e48] text-slate-400"
@@ -90,7 +87,7 @@ export default function AnalyticsPage() {
           <button
             key={y}
             onClick={() => setSelectedYear(String(y))}
-            className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer active:scale-95 ${
+            className={`min-h-[40px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer active:scale-95 ${
               effectiveSelectedYear === String(y)
                 ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
                 : "bg-[#101626] border-[#232e48] text-slate-400"
@@ -111,7 +108,7 @@ export default function AnalyticsPage() {
           {(stats.count !== stats.totalDays ||
             stats.specialCount > 0 ||
             stats.estimatedCount > 0) && (
-            <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
+            <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
               實測 {stats.count} 筆
               {stats.specialCount > 0 ? ` · 特殊 ${stats.specialCount} 筆` : ""}
               {stats.estimatedCount > 0 ? ` · 補記 ${stats.estimatedCount} 筆` : ""}

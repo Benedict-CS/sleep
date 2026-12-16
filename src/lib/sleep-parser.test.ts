@@ -6,6 +6,7 @@ import {
   formatSleepLine,
   parseFlexibleTime,
   parseSleepText,
+  planSleepImport,
 } from "./sleep-parser";
 import type { SleepLog } from "./types";
 
@@ -296,6 +297,73 @@ const overnightExport = formatSleepLine({
 });
 assert.equal(overnightExport, "12/12 11:10p.m. 06:45a.m. 7hrs35mins");
 assert.equal(parseSleepText(`2026\n${overnightExport}`, 2026).logs[0].wake_date, "2026-12-13");
+
+// Item 6：匯出 → 再匯入不應產生重複（App 產生的 id 與解析 id 不同，改以內容比對）
+const appLogs: SleepLog[] = [
+  {
+    id: "sleep_live_1765900000000",
+    wake_date: "2026-12-16",
+    month_key: "2026-12",
+    year: 2026,
+    sleep_at: "23:30",
+    wake_at: "07:30",
+    duration_min: 480,
+    status: "normal",
+    is_nap: false,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+  {
+    id: "sleep_2026-12-16_nap_1765930000000",
+    wake_date: "2026-12-16",
+    month_key: "2026-12",
+    year: 2026,
+    sleep_at: "13:00",
+    wake_at: "13:40",
+    duration_min: 40,
+    status: "normal",
+    is_nap: true,
+    note: null,
+    created_at: "",
+    updated_at: "",
+  },
+];
+const reImported = parseSleepText(exportLogsToClassicText(appLogs), 2026).logs;
+assert.equal(reImported.length, 2);
+const replan = planSleepImport(reImported, appLogs);
+assert.equal(replan.toInsert.length, 0);
+assert.equal(replan.skipped.length, 2);
+// 新的一天仍會被新增；相同 id（即使內容被 App 編輯過）也不覆蓋
+const withNew = parseSleepText(
+  `2026\n12/16 23:45 07:45\n12/15 23:30 07:30`,
+  2026
+).logs;
+const editedExisting: SleepLog = {
+  ...appLogs[0],
+  id: "sleep_2026-12-17",
+  wake_date: "2026-12-17",
+  sleep_at: "00:30",
+  wake_at: "08:00",
+};
+const plan2 = planSleepImport(withNew, [...appLogs, editedExisting]);
+assert.deepEqual(
+  plan2.toInsert.map((l) => l.wake_date),
+  []
+);
+assert.equal(plan2.skipped.length, 2);
+const plan3 = planSleepImport(
+  parseSleepText(`2026\n12/17 23:45 07:45`, 2026).logs,
+  appLogs
+);
+assert.equal(plan3.toInsert.length, 1);
+assert.equal(plan3.toInsert[0].wake_date, "2026-12-18");
+// 已刪除的紀錄不算「已存在」（伺服器端仍以 ignoreDuplicates 防止復活）
+assert.equal(
+  planSleepImport(reImported, appLogs.map((l) => ({ ...l, deleted_at: "x" })))
+    .toInsert.length,
+  2
+);
 
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
