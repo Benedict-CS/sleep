@@ -5,6 +5,7 @@ import { Moon } from "lucide-react";
 import { AuthGuard, PreviewBanner } from "@/components/AuthGuard";
 import { BottomNav } from "@/components/BottomNav";
 import { CloudRefreshManager } from "@/components/CloudRefreshManager";
+import { SeasonalTheme } from "@/components/SeasonalTheme";
 
 export const metadata: Metadata = {
   title: "Sleep - 睡眠作息日誌",
@@ -52,13 +53,28 @@ export default function RootLayout({
             <div className="max-w-3xl mx-auto w-full flex items-center justify-between">
               <Link
                 href="/"
+                data-season-trigger
                 className="flex items-center gap-2 font-black tracking-wider text-lg text-indigo-300 active:scale-95 transition-transform min-h-[32px]"
               >
-                <Moon className="w-5 h-5 text-indigo-400" />
+                <span className="relative inline-flex">
+                  <Moon className="w-5 h-5 text-indigo-400" />
+                  <svg
+                    className="season-xmas season-hat"
+                    viewBox="0 0 24 20"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 16 C6 6 13 1 20 5 L17 9 C14 8 11 11 10 16 Z" fill="#dc2626" />
+                    <rect x="1.5" y="14.5" width="11" height="4" rx="2" fill="#f8fafc" />
+                    <circle cx="20" cy="5" r="2.6" fill="#f8fafc" />
+                  </svg>
+                </span>
                 <span>SLEEP</span>
               </Link>
-              <span className="text-[11px] text-slate-400 font-medium">
+              <span className="text-[11px] text-slate-400 font-medium season-default">
                 每日作息追蹤
+              </span>
+              <span className="text-[11px] font-semibold season-xmas season-greeting">
+                Merry Christmas
               </span>
             </div>
           </header>
@@ -70,6 +86,7 @@ export default function RootLayout({
 
           <CloudRefreshManager />
           <BottomNav />
+          <SeasonalTheme />
         </AuthGuard>
 
         <script
