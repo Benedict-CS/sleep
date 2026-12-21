@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const username = typeof body?.username === "string" ? body.username : "";
     const password = typeof body?.password === "string" ? body.password : "";
-    const check = verifyCredentials(username, password);
+    const check = await verifyCredentials(username, password);
     if (!check.valid) {
       return NextResponse.json(
         { success: false, error: check.error || "帳號或密碼錯誤" },

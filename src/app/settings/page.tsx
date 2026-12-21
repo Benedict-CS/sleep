@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Clock3, LogOut, Settings } from "lucide-react";
+import { ArrowRight, Check, Clock3, Lock, LogOut, Settings } from "lucide-react";
 import {
   clearAuthHint,
   clearSleepClientCache,
@@ -27,6 +27,14 @@ export default function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [pwCurrent, setPwCurrent] = useState("");
+  const [pwNext, setPwNext] = useState("");
+  const [pwConfirm, setPwConfirm] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwMessage, setPwMessage] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -66,6 +74,44 @@ export default function SettingsPage() {
       active = false;
     };
   }, []);
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (pwSaving) return;
+    setPwMessage(null);
+    if (pwNext !== pwConfirm) {
+      setPwMessage({ type: "error", text: "兩次輸入的新密碼不一致" });
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await fetch("/api/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          currentPassword: pwCurrent,
+          newPassword: pwNext,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setPwMessage({
+          type: "error",
+          text: data?.error || `修改失敗（HTTP ${res.status}）`,
+        });
+        return;
+      }
+      setPwCurrent("");
+      setPwNext("");
+      setPwConfirm("");
+      setPwMessage({ type: "ok", text: "密碼已更新，下次登入請用新密碼。" });
+    } catch {
+      setPwMessage({ type: "error", text: "需連線才能修改密碼，請確認網路後再試。" });
+    } finally {
+      setPwSaving(false);
+    }
+  }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -154,6 +200,69 @@ export default function SettingsPage() {
           </p>
         )}
       </form>
+
+      {auth?.authenticated && (
+        <form
+          onSubmit={handleChangePassword}
+          className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-3"
+        >
+          <div>
+            <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-indigo-300" />
+              變更密碼
+            </h2>
+            <p className="text-[11px] text-slate-400 mt-1">
+              新密碼至少 6 個字元。改好後可在 Supabase 的 sleep_account_passwords 表查看。
+            </p>
+          </div>
+          <input
+            type="password"
+            autoComplete="current-password"
+            placeholder="目前密碼"
+            value={pwCurrent}
+            onChange={(e) => setPwCurrent(e.target.value)}
+            required
+            className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+          />
+          <input
+            type="password"
+            autoComplete="new-password"
+            placeholder="新密碼（至少 6 個字元）"
+            value={pwNext}
+            onChange={(e) => setPwNext(e.target.value)}
+            minLength={6}
+            required
+            className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+          />
+          <input
+            type="password"
+            autoComplete="new-password"
+            placeholder="再輸入一次新密碼"
+            value={pwConfirm}
+            onChange={(e) => setPwConfirm(e.target.value)}
+            minLength={6}
+            required
+            className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+          />
+          <button
+            type="submit"
+            disabled={pwSaving}
+            className="w-full min-h-[44px] rounded-xl bg-[#151d30] border border-indigo-400/40 hover:bg-[#1b253d] text-indigo-200 text-sm font-semibold cursor-pointer disabled:opacity-50 active:scale-[0.99]"
+          >
+            {pwSaving ? "更新中…" : "更新密碼"}
+          </button>
+          {pwMessage && (
+            <p
+              role={pwMessage.type === "error" ? "alert" : "status"}
+              className={`text-xs ${
+                pwMessage.type === "error" ? "text-rose-300" : "text-teal-300"
+              }`}
+            >
+              {pwMessage.text}
+            </p>
+          )}
+        </form>
+      )}
 
       <Link
         href="/import"

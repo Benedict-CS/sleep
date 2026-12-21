@@ -1,5 +1,11 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
+
+const PASSWORD_TABLE = "sleep_account_passwords";
+/** Postgres「表不存在」錯誤碼：尚未執行 004 migration 時退回環境變數 */
+const MISSING_TABLE_CODE = "42P01";
+export const MIN_PASSWORD_LENGTH = 6;
 
 export const SESSION_COOKIE_NAME = "sleep_session";
 export const SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
@@ -64,21 +70,99 @@ export function isAuthConfigured(): boolean {
   );
 }
 
-export function verifyCredentials(
+/**
+ * 取得帳號目前生效的密碼：有 App 內改過的（Supabase）就用它，否則用環境變數。
+ * 表不存在（尚未執行 migration）時退回環境變數；其他資料庫錯誤則拋出，不放行。
+ */
+async function getEffectivePassword(
+  account: { username: string; password: string }
+): Promise<string> {
+  if (!isSupabaseConfigured()) return account.password;
+  const { data, error } = await getSupabaseAdmin()
+    .from(PASSWORD_TABLE)
+    .select("password")
+    .eq("username", account.username)
+    .maybeSingle();
+  if (error) {
+    if (error.code === MISSING_TABLE_CODE) return account.password;
+    throw new Error("讀取密碼設定失敗，請稍後再試");
+  }
+  return data?.password || account.password;
+}
+
+export async function verifyCredentials(
   username: string,
   password: string
-): CredentialCheck {
+): Promise<CredentialCheck> {
   const cleanUser = username.trim();
   const cleanPass = password.trim();
   const account = getConfiguredAccounts().get(cleanUser.toLowerCase());
 
-  if (!account || !account.password || cleanPass !== account.password) {
-    return {
-      valid: false,
-      error: "帳號或密碼錯誤",
-    };
+  if (!account || !account.password) {
+    return { valid: false, error: "帳號或密碼錯誤" };
+  }
+  const effective = await getEffectivePassword(account);
+  if (cleanPass !== effective) {
+    return { valid: false, error: "帳號或密碼錯誤" };
   }
   return { valid: true, user: account.username };
+}
+
+export type PasswordChangeResult =
+  | { ok: true }
+  | { ok: false; error: string; status: number };
+
+/** 已登入的使用者修改自己的密碼；需先驗證目前密碼。 */
+export async function changeAccountPassword(
+  user: string,
+  currentPassword: string,
+  newPassword: string
+): Promise<PasswordChangeResult> {
+  const account = getConfiguredAccounts().get(user.toLowerCase());
+  if (!account) {
+    return { ok: false, error: "帳號不存在", status: 404 };
+  }
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: "伺服器尚未連接資料庫，無法修改密碼", status: 503 };
+  }
+
+  const effective = await getEffectivePassword(account);
+  if (currentPassword.trim() !== effective) {
+    return { ok: false, error: "目前密碼不正確", status: 401 };
+  }
+  const next = newPassword.trim();
+  if (next.length < MIN_PASSWORD_LENGTH) {
+    return {
+      ok: false,
+      error: `新密碼至少需要 ${MIN_PASSWORD_LENGTH} 個字元`,
+      status: 400,
+    };
+  }
+  if (next === effective) {
+    return { ok: false, error: "新密碼不能與目前密碼相同", status: 400 };
+  }
+
+  const { error } = await getSupabaseAdmin()
+    .from(PASSWORD_TABLE)
+    .upsert(
+      {
+        username: account.username,
+        password: next,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "username" }
+    );
+  if (error) {
+    if (error.code === MISSING_TABLE_CODE) {
+      return {
+        ok: false,
+        error: "請先在 Supabase 執行 004_sleep_account_passwords.sql",
+        status: 503,
+      };
+    }
+    return { ok: false, error: "儲存新密碼失敗，請稍後再試", status: 500 };
+  }
+  return { ok: true };
 }
 
 export function signSessionToken(user: string): string {

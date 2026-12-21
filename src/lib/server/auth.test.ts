@@ -10,15 +10,15 @@ async function run() {
   const { signSessionToken, verifyCredentials, verifySessionToken } =
     await import("./auth");
 
-  assert.deepEqual(verifyCredentials("Amigo", "separate-test-password"), {
+  assert.deepEqual(await verifyCredentials("Amigo", "separate-test-password"), {
     valid: true,
     user: "Amigo",
   });
-  assert.deepEqual(verifyCredentials("amigo", "wrong-password"), {
+  assert.deepEqual(await verifyCredentials("amigo", "wrong-password"), {
     valid: false,
     error: "帳號或密碼錯誤",
   });
-  assert.deepEqual(verifyCredentials("Unknown", "separate-test-password"), {
+  assert.deepEqual(await verifyCredentials("Unknown", "separate-test-password"), {
     valid: false,
     error: "帳號或密碼錯誤",
   });
