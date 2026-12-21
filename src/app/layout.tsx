@@ -67,6 +67,16 @@ export default function RootLayout({
                     <rect x="1.5" y="14.5" width="11" height="4" rx="2" fill="#f8fafc" />
                     <circle cx="20" cy="5" r="2.6" fill="#f8fafc" />
                   </svg>
+                  <svg
+                    className="season-solstice season-bowl"
+                    viewBox="0 0 24 18"
+                    aria-hidden="true"
+                  >
+                    <circle cx="8.5" cy="7" r="3.6" fill="#fbcfe8" />
+                    <circle cx="15.5" cy="7" r="3.6" fill="#f8fafc" />
+                    <path d="M2 9 H22 C22 14 17.5 17 12 17 C6.5 17 2 14 2 9 Z" fill="#c2410c" />
+                    <path d="M2 9 H22" stroke="#fdba74" strokeWidth="1.2" />
+                  </svg>
                 </span>
                 <span>SLEEP</span>
               </Link>
@@ -75,6 +85,9 @@ export default function RootLayout({
               </span>
               <span className="text-[11px] font-semibold season-xmas season-greeting">
                 Merry Christmas
+              </span>
+              <span className="text-[11px] font-semibold season-solstice season-greeting-solstice">
+                冬至 · 最長的夜
               </span>
             </div>
           </header>

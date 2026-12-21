@@ -4,30 +4,72 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Toast, { useToast } from "@/components/Toast";
 
 /**
- * 節日小彩蛋：只在 12/25（裝置當地日期）自動出現，其他日子完全不渲染。
- * 預覽：鍵盤依序輸入 1225，或在手機上 2 秒內連點左上角 SLEEP 標誌 5 下，可開關預覽。
+ * 節日小彩蛋：只在節日當天（裝置當地日期）自動出現，其他日子完全不渲染。
+ * - 聖誕節：12/25
+ * - 冬至：依年份 12/21 或 12/22（台灣時間）
+ *
+ * 預覽：
+ * - 鍵盤依序按 1225（聖誕）或 1222（冬至）；以實體按鍵判斷，中文輸入法開著也可以
+ * - 手機：2 秒內連點左上角 SLEEP 標誌 5 下，依序切換 聖誕 → 冬至 → 關閉
  * 純前端，不發任何網路請求，也不寫入任何儲存。
  */
 
-const SECRET = "1225";
+export type Season = "xmas" | "solstice";
+
+const SEASON_LABEL: Record<Season, string> = {
+  xmas: "🎄 聖誕主題預覽",
+  solstice: "🥣 冬至主題預覽",
+};
+
+const KEY_CODES: Record<string, Season> = {
+  "1225": "xmas",
+  "1222": "solstice",
+};
+
 const TAP_COUNT = 5;
 const TAP_WINDOW_MS = 2000;
 const FLAKE_COUNT = 18;
 
-function isChristmasToday(d = new Date()): boolean {
-  return d.getMonth() === 11 && d.getDate() === 25;
+/** 台灣時間的冬至日期（12 月幾號）；表外年份以 22 日為預設 */
+const SOLSTICE_DAY: Record<number, number> = {
+  2025: 21,
+  2026: 22,
+  2027: 22,
+  2028: 21,
+  2029: 21,
+  2030: 22,
+  2031: 22,
+  2032: 21,
+  2033: 21,
+  2034: 22,
+  2035: 22,
+};
+
+export function getSeasonForDate(d = new Date()): Season | null {
+  if (d.getMonth() !== 11) return null;
+  const day = d.getDate();
+  if (day === 25) return "xmas";
+  if (day === (SOLSTICE_DAY[d.getFullYear()] ?? 22)) return "solstice";
+  return null;
+}
+
+/** 從鍵盤事件取得數字（看實體按鍵，避免中文輸入法吃掉數字） */
+function digitFromKey(e: KeyboardEvent): string | null {
+  const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || "");
+  if (m) return m[1];
+  return /^\d$/.test(e.key) ? e.key : null;
 }
 
 export function SeasonalTheme() {
-  const [isHoliday, setIsHoliday] = useState(false);
-  const [preview, setPreview] = useState(false);
+  const [todaySeason, setTodaySeason] = useState<Season | null>(null);
+  const [preview, setPreview] = useState<Season | "off" | null>(null);
   const { toast, showToast, clearToast } = useToast();
   const keyBuffer = useRef("");
   const taps = useRef<number[]>([]);
 
   // 開啟時與切回 App 時各檢查一次日期（不輪詢）
   useEffect(() => {
-    const check = () => setIsHoliday(isChristmasToday());
+    const check = () => setTodaySeason(getSeasonForDate());
     check();
     const onVisible = () => {
       if (document.visibilityState === "visible") check();
@@ -36,15 +78,8 @@ export function SeasonalTheme() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
-  // 預覽觸發：鍵盤 1225 / 連點 SLEEP 標誌 5 下
+  // 預覽觸發：鍵盤 1225 / 1222，或連點 SLEEP 標誌 5 下
   useEffect(() => {
-    const toggle = () => {
-      setPreview((p) => {
-        showToast(p ? "已關閉聖誕主題預覽" : "🎄 聖誕主題預覽");
-        return !p;
-      });
-    };
-
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
       if (
@@ -55,11 +90,13 @@ export function SeasonalTheme() {
       ) {
         return;
       }
-      if (e.key.length !== 1) return;
-      keyBuffer.current = (keyBuffer.current + e.key).slice(-SECRET.length);
-      if (keyBuffer.current === SECRET) {
+      const digit = digitFromKey(e);
+      if (!digit) return;
+      keyBuffer.current = (keyBuffer.current + digit).slice(-4);
+      const season = KEY_CODES[keyBuffer.current];
+      if (season) {
         keyBuffer.current = "";
-        toggle();
+        setPreview((cur) => (cur === season ? "off" : season));
       }
     };
 
@@ -72,7 +109,9 @@ export function SeasonalTheme() {
         .concat(now);
       if (taps.current.length >= TAP_COUNT) {
         taps.current = [];
-        toggle();
+        setPreview((cur) =>
+          cur === "xmas" ? "solstice" : cur === "solstice" ? "off" : "xmas"
+        );
       }
     };
 
@@ -82,13 +121,20 @@ export function SeasonalTheme() {
       window.removeEventListener("keydown", onKey);
       document.removeEventListener("click", onClick);
     };
-  }, [showToast]);
+  }, []);
 
-  const active = isHoliday || preview;
+  // 預覽切換時顯示提示
+  useEffect(() => {
+    if (preview === null) return;
+    showToast(preview === "off" ? "已關閉節日預覽" : SEASON_LABEL[preview]);
+  }, [preview, showToast]);
+
+  const active: Season | null =
+    preview === "off" ? null : preview ?? todaySeason;
 
   useEffect(() => {
     const root = document.documentElement;
-    if (active) root.dataset.season = "xmas";
+    if (active) root.dataset.season = active;
     else delete root.dataset.season;
     return () => {
       delete root.dataset.season;
@@ -117,24 +163,22 @@ export function SeasonalTheme() {
 
   return (
     <>
-      {active && (
+      {active === "xmas" && (
         <div className="season-snow" aria-hidden="true">
           {flakes.map((f, i) => (
             <span
               key={i}
               className="season-flake"
-              style={
-                {
-                  left: f.left,
-                  width: f.size,
-                  height: f.size,
-                  opacity: f.opacity,
-                  animationDuration: `${f.duration}s`,
-                  animationDelay: `${f.delay}s`,
-                  WebkitAnimationName: `season-fall-${f.anim}`,
-                  animationName: `season-fall-${f.anim}`,
-                }
-              }
+              style={{
+                left: f.left,
+                width: f.size,
+                height: f.size,
+                opacity: f.opacity,
+                animationDuration: `${f.duration}s`,
+                animationDelay: `${f.delay}s`,
+                WebkitAnimationName: `season-fall-${f.anim}`,
+                animationName: `season-fall-${f.anim}`,
+              }}
             />
           ))}
         </div>

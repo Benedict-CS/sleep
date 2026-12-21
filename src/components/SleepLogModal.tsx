@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import {
   deleteSleepLog,
   getAuthHint,
@@ -84,6 +84,16 @@ export default function SleepLogModal({
   );
   const [formNote, setFormNote] = useState(() => editingLog?.note || "");
   const [quickLine, setQuickLine] = useState("");
+  // 「更多選項」預設收起；編輯含非預設設定（午睡／補記／特殊日／備註）的紀錄時自動展開
+  const [showMore, setShowMore] = useState(() =>
+    Boolean(
+      editingLog &&
+        ((editingLog.status !== "normal" &&
+          editingLog.status !== "in_progress") ||
+          editingLog.is_nap ||
+          editingLog.note)
+    )
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [autoSwitchedFromEstimated, setAutoSwitchedFromEstimated] =
     useState(false);
@@ -226,6 +236,54 @@ export default function SleepLogModal({
         setFormNote("");
       }
     }
+  }
+
+  function applyStatus(nextStatus: SleepStatus) {
+    const prevStatus = formStatus;
+    setFormStatus(nextStatus);
+    setAutoSwitchedFromEstimated(false);
+    syncDateToWakeAnchor(nextStatus, formSleepAt, formWakeAt);
+    if (nextStatus === "estimated") {
+      setFormIsNap(false);
+    } else if (prevStatus === "estimated" && isDefaultEstimatedNote(formNote)) {
+      setFormNote("");
+    }
+    if (
+      editingLog?.status === "in_progress" &&
+      prevStatus === "in_progress" &&
+      nextStatus !== "in_progress" &&
+      !wakeEditedByUserRef.current &&
+      editingLog.wake_at === null
+    ) {
+      setFormWakeAt(roundCurrentTimeForUser(new Date(), getAuthHint()?.user));
+    }
+  }
+
+  type Kind = "night" | "nap" | "estimated" | "special" | "in_progress";
+  const kind: Kind =
+    formStatus === "special"
+      ? "special"
+      : formStatus === "estimated"
+      ? "estimated"
+      : formStatus === "in_progress"
+      ? "in_progress"
+      : formIsNap
+      ? "nap"
+      : "night";
+
+  function selectKind(next: Kind) {
+    setFormError(null);
+    if (next === "estimated") {
+      fillWithNearbyAvg();
+      return;
+    }
+    if (next === "nap") {
+      applyStatus("normal");
+      setFormIsNap(true);
+      return;
+    }
+    setFormIsNap(false);
+    applyStatus(next === "night" ? "normal" : next);
   }
 
   function fillWithNearbyAvg() {
@@ -491,6 +549,41 @@ export default function SleepLogModal({
   const isFutureDate =
     isValidDateYMD(attributedDate) && attributedDate > getLocalDateString();
 
+  // 一律 4 顆：編輯進行中紀錄時以「進行中」取代「平均補記」
+  const kindOptions: { value: Kind; label: string }[] =
+    editingLog?.status === "in_progress"
+      ? [
+          { value: "in_progress", label: "進行中" },
+          { value: "night", label: "夜眠" },
+          { value: "nap", label: "午睡" },
+          { value: "special", label: "特殊日" },
+        ]
+      : [
+          { value: "night", label: "夜眠" },
+          { value: "nap", label: "午睡" },
+          { value: "estimated", label: "平均補記" },
+          { value: "special", label: "特殊日" },
+        ];
+  const kindHint =
+    kind === "nap"
+      ? "午睡不計入夜眠平均。"
+      : kind === "estimated"
+      ? "忘記記錄時，用前後 7 天的平均補上，不計入實測平均。"
+      : kind === "special"
+      ? "例如在飛機上，計入天數但不算平均。"
+      : kind === "in_progress"
+      ? "還沒起床；改成其他類型即可填起床時間。"
+      : "一般晚上的睡眠。";
+  const moreSummary = [
+    kind === "nap" ? "午睡" : null,
+    kind === "estimated" ? "平均補記" : null,
+    kind === "special" ? "特殊日" : null,
+    formNote.trim() ? "有備註" : null,
+    dateTouchedRef.current ? "已改日期" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   const overlayStyle: CSSProperties | undefined = viewportBox
     ? { top: viewportBox.top, height: viewportBox.height, bottom: "auto" }
     : undefined;
@@ -534,219 +627,82 @@ export default function SleepLogModal({
           </div>
         )}
 
-        {!editingLog && (
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">
-              快速貼上單行文字（可選）
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={quickLine}
-                onChange={(e) => {
-                  setQuickLine(e.target.value);
-                  applyQuickLine(e.target.value, false);
-                }}
-                placeholder="例：12/02 01:15 08:15"
-                className="flex-1 min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-200 font-mono focus:outline-none focus:border-indigo-400"
-              />
-              <button
-                type="button"
-                onClick={() => applyQuickLine(quickLine, true)}
-                disabled={!quickLine.trim()}
-                className="shrink-0 min-h-[44px] px-3.5 rounded-xl bg-[#151d30] border border-[#232e48] text-indigo-300 text-sm font-semibold disabled:opacity-40 cursor-pointer active:scale-95"
-              >
-                套用
-              </button>
-            </div>
+        {formStatus === "special" ? (
+          <div className="text-xs text-slate-400 bg-[#0b101d] border border-[#232e48] rounded-xl px-3.5 py-2.5">
+            特殊日不需填時間，日期與說明請在下方「更多選項」設定。
           </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="min-w-0">
-            <label className="block text-xs text-slate-400 mb-1">
-              {formStatus === "special" ? "紀錄日期" : "入睡日期"}
-            </label>
-            <input
-              type="date"
-              value={formDate}
-              onChange={(e) => {
-                dateTouchedRef.current = true;
-                setFormDate(e.target.value);
-              }}
-              required
-              className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+        ) : (
+          <div className="space-y-3">
+            <TimePicker
+              label="入睡時間"
+              value={formSleepAt}
+              onChange={handleUserChangeSleepAt}
+              stepMinutes={5}
+              quickActionLabel="帶入現在"
+              onQuickAction={() =>
+                handleUserChangeSleepAt(
+                  roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
+                )
+              }
+              accent="indigo"
             />
-          </div>
-          <div className="min-w-0">
-            <label className="block text-xs text-slate-400 mb-1">類型</label>
-            <select
-              value={formStatus}
-              onChange={(e) => {
-                const nextStatus = e.target.value as SleepStatus;
-                const prevStatus = formStatus;
-                setFormStatus(nextStatus);
-                setAutoSwitchedFromEstimated(false);
-                syncDateToWakeAnchor(nextStatus, formSleepAt, formWakeAt);
-                if (nextStatus === "estimated") {
-                  setFormIsNap(false);
-                } else if (prevStatus === "estimated" && isDefaultEstimatedNote(formNote)) {
-                  setFormNote("");
-                }
-                if (
-                  editingLog?.status === "in_progress" &&
-                  prevStatus === "in_progress" &&
-                  nextStatus !== "in_progress"
-                ) {
-                  if (!wakeEditedByUserRef.current && editingLog.wake_at === null) {
-                    setFormWakeAt(
-                      roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
-                    );
-                  }
-                }
-              }}
-              className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
-            >
-              {editingLog?.status === "in_progress" && (
-                <option value="in_progress">進行中 (尚未起床)</option>
-              )}
-              <option value="normal">正常睡眠 (實測)</option>
-              <option value="estimated">平均補記 (漏記補齊)</option>
-              <option value="special">特殊日 (例：飛機上)</option>
-            </select>
-          </div>
-        </div>
-
-        {autoSwitchedFromEstimated && (
-          <div className="text-[11px] text-teal-200 bg-teal-500/10 border border-teal-500/30 rounded-xl px-3 py-2">
-            已自動從「平均補記」切換為「正常睡眠 (實測)」，以計入睡眠平均。
-          </div>
-        )}
-
-        {formStatus !== "special" && (
-          <>
             {formStatus !== "in_progress" && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={fillWithNearbyAvg}
-                  className="text-xs px-3 py-1.5 min-h-[40px] rounded-lg bg-[#151d30] border border-[#232e48] text-indigo-300 hover:text-indigo-200 cursor-pointer active:scale-95"
-                >
-                  帶入該日前後 ±7 天平均
-                </button>
-              </div>
-            )}
-            <div className="space-y-3">
               <TimePicker
-                label="入睡時間"
-                value={formSleepAt}
-                onChange={handleUserChangeSleepAt}
+                label="起床時間"
+                value={formWakeAt}
+                onChange={handleUserChangeWakeAt}
                 stepMinutes={5}
                 quickActionLabel="帶入現在"
                 onQuickAction={() =>
-                  handleUserChangeSleepAt(
+                  handleUserChangeWakeAt(
                     roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
                   )
                 }
                 accent="indigo"
-                badgeText={isOvernightCross ? "起床於翌日" : null}
               />
-              {formStatus !== "in_progress" && (
-                <TimePicker
-                  label="起床時間"
-                  value={formWakeAt}
-                  onChange={handleUserChangeWakeAt}
-                  stepMinutes={5}
-                  quickActionLabel="帶入現在"
-                  onQuickAction={() =>
-                    handleUserChangeWakeAt(
-                      roundCurrentTimeForUser(new Date(), getAuthHint()?.user)
-                    )
-                  }
-                  accent="indigo"
-                />
-              )}
-            </div>
-
-            {formStatus !== "in_progress" && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between bg-[#0b101d] border border-[#232e48] rounded-xl px-3.5 py-2.5">
-                  <span className="text-xs text-slate-400">自動計算睡眠時長</span>
-                  <span className="text-sm font-bold text-teal-300 font-mono">
-                    {formatDurationChinese(previewDur)}
-                  </span>
-                </div>
-                {isValidDateYMD(attributedDate) && (
-                  <div className="px-1 text-sm text-slate-300">
-                    歸屬：
-                    <span className="font-mono font-bold text-indigo-200">
-                      {mmdd(attributedDate)}
-                    </span>
-                    （起床日）
-                  </div>
-                )}
-                {isFutureDate && (
-                  <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
-                    提醒：起床日 {mmdd(attributedDate)} 晚於今天，請確認入睡日期是否正確。
-                  </div>
-                )}
-                {previewDur === 0 && (
-                  <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
-                    提醒：入睡與起床時間相同（0 分鐘），請確認是否需要調整。
-                  </div>
-                )}
-                {previewDur > 16 * 60 && (
-                  <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
-                    提醒：本次計算睡眠時長超過 16 小時，請確認入睡／起床時間是否正確。
-                  </div>
-                )}
-              </div>
             )}
-
-            <label className="flex items-center gap-2.5 py-1.5 min-h-[40px] text-xs sm:text-sm text-slate-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={formIsNap}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setFormIsNap(checked);
-                  if (checked && formStatus === "estimated") {
-                    setFormStatus("normal");
-                    if (isDefaultEstimatedNote(formNote)) {
-                      setFormNote("");
-                    }
-                  }
-                }}
-                className="w-4 h-4 accent-indigo-400"
-              />
-              標記為日間小睡 / 午睡（不計入夜眠平均；同日多段夜眠請勿勾選）
-            </label>
-          </>
-        )}
-
-        {formStatus === "special" && isFutureDate && (
-          <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
-            提醒：紀錄日 {mmdd(attributedDate)} 晚於今天，請確認日期是否正確。
           </div>
         )}
 
-        <div>
-          <label className="block text-xs text-slate-400 mb-1">
-            備註（可選）
-          </label>
-          <input
-            type="text"
-            value={formNote}
-            onChange={(e) => setFormNote(e.target.value)}
-            placeholder={
-              formStatus === "special"
-                ? "例：飛機上"
-                : "例：室友打呼大失眠"
-            }
-            className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
-          />
-        </div>
+        {formStatus !== "in_progress" && isValidDateYMD(attributedDate) && (
+          <div className="flex items-center justify-between gap-2 bg-[#0b101d] border border-[#232e48] rounded-xl px-3.5 py-2.5">
+            {formStatus === "special" ? (
+              <span className="text-sm text-slate-300">特殊日</span>
+            ) : (
+              <span className="text-sm font-bold text-teal-300 font-mono">
+                {formatDurationChinese(previewDur)}
+              </span>
+            )}
+            <span className="text-xs text-slate-400">
+              歸屬{" "}
+              <span className="font-mono font-bold text-indigo-200 text-sm">
+                {mmdd(attributedDate)}
+              </span>
+              {formStatus === "special" ? "" : "（起床日）"}
+            </span>
+          </div>
+        )}
 
+        {isFutureDate && (
+          <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            {mmdd(attributedDate)} 還沒到，請確認日期（在「更多選項」可改入睡日期）。
+          </div>
+        )}
+        {formStatus !== "special" && formStatus !== "in_progress" && previewDur === 0 && (
+          <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            入睡和起床時間相同，請確認。
+          </div>
+        )}
+        {formStatus !== "special" && previewDur > 16 * 60 && (
+          <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+            睡眠超過 16 小時，請確認時間是否正確。
+          </div>
+        )}
+        {autoSwitchedFromEstimated && (
+          <div className="text-xs text-teal-200 bg-teal-500/10 border border-teal-500/30 rounded-xl px-3 py-2">
+            已改回「夜眠」，會計入睡眠平均。
+          </div>
+        )}
         {existingMainOnFormDate &&
           (!editingLog ||
             (editingLog.status === "in_progress" &&
@@ -759,10 +715,119 @@ export default function SleepLogModal({
             }`}
           >
             {existingMainOnFormDate.status === "estimated"
-              ? `提醒：${attributedDate} 目前為平均補記，儲存後將自動替換為此紀錄。`
-              : `提醒：${attributedDate} 已有主要紀錄；這筆會保留為同日的另一段睡眠，不會覆蓋原紀錄。`}
+              ? `${mmdd(attributedDate)} 原本是平均補記，儲存後會換成這筆。`
+              : `${mmdd(attributedDate)} 已有紀錄，這筆會另存為同一天的另一段睡眠。`}
           </div>
         )}
+
+        {/* 更多選項：類型、入睡日期、備註、快速貼上 */}
+        <div className="border-t border-[#232e48] pt-1">
+          <button
+            type="button"
+            onClick={() => setShowMore((v) => !v)}
+            aria-expanded={showMore}
+            className="w-full min-h-[44px] flex items-center justify-between gap-2 text-sm text-slate-300 cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span>更多選項</span>
+              {!showMore && moreSummary && (
+                <span className="text-xs text-indigo-300 truncate">
+                  · {moreSummary}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 transition-transform ${
+                showMore ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {showMore && (
+            <div className="space-y-3 pt-2">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">類型</label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {kindOptions.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => selectKind(opt.value)}
+                      aria-pressed={kind === opt.value}
+                      className={`min-h-[40px] px-1 rounded-lg border text-xs font-semibold cursor-pointer active:scale-95 ${
+                        kind === opt.value
+                          ? "bg-indigo-500/20 border-indigo-400/60 text-indigo-100"
+                          : "bg-[#0b101d] border-[#232e48] text-slate-400"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-slate-500">{kindHint}</p>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  {formStatus === "special" ? "日期" : "入睡日期"}
+                </label>
+                <input
+                  type="date"
+                  value={formDate}
+                  onChange={(e) => {
+                    dateTouchedRef.current = true;
+                    setFormDate(e.target.value);
+                  }}
+                  required
+                  className="w-full min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  {formStatus === "special" ? "說明" : "備註"}
+                </label>
+                <input
+                  type="text"
+                  value={formNote}
+                  onChange={(e) => setFormNote(e.target.value)}
+                  placeholder={
+                    formStatus === "special" ? "例：飛機上" : "例：室友打呼"
+                  }
+                  className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              {!editingLog && (
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    貼上一行文字
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={quickLine}
+                      onChange={(e) => {
+                        setQuickLine(e.target.value);
+                        applyQuickLine(e.target.value, false);
+                      }}
+                      placeholder="例：12/02 01:15 08:15"
+                      className="flex-1 min-w-0 rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-200 font-mono focus:outline-none focus:border-indigo-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applyQuickLine(quickLine, true)}
+                      disabled={!quickLine.trim()}
+                      className="shrink-0 min-h-[44px] px-3.5 rounded-xl bg-[#151d30] border border-[#232e48] text-indigo-300 text-sm font-semibold disabled:opacity-40 cursor-pointer active:scale-95"
+                    >
+                      套用
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {formError && (
           <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">

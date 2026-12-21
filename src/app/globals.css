@@ -91,7 +91,13 @@ button {
 html[data-season="xmas"] .season-xmas {
   display: inline-block;
 }
-html[data-season="xmas"] .season-default {
+html[data-season="solstice"] .season-solstice {
+  display: inline-block;
+}
+.season-solstice {
+  display: none;
+}
+html[data-season] .season-default {
   display: none;
 }
 
@@ -115,6 +121,28 @@ html[data-season="xmas"] .season-default {
 
 html[data-season="xmas"] header {
   box-shadow: 0 1px 0 rgba(248, 113, 113, 0.18), 0 8px 24px -16px rgba(134, 239, 172, 0.35);
+}
+
+/* 冬至：月亮旁一小碗湯圓、暖粉色問候、淡淡暖光 */
+.season-bowl {
+  position: absolute;
+  width: 14px;
+  height: 10px;
+  bottom: -4px;
+  right: -6px;
+  pointer-events: none;
+}
+
+.season-greeting-solstice {
+  background: linear-gradient(90deg, #fbcfe8, #fdba74);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: 0.04em;
+}
+
+html[data-season="solstice"] header {
+  box-shadow: 0 1px 0 rgba(251, 146, 60, 0.2), 0 8px 24px -16px rgba(251, 207, 232, 0.35);
 }
 
 .season-snow {
