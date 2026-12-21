@@ -77,6 +77,13 @@ export default function RootLayout({
                     <path d="M2 9 H22 C22 14 17.5 17 12 17 C6.5 17 2 14 2 9 Z" fill="#c2410c" />
                     <path d="M2 9 H22" stroke="#fdba74" strokeWidth="1.2" />
                   </svg>
+                  <svg
+                    className="season-newyear season-spark"
+                    viewBox="0 0 12 12"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 0 L7.2 4.8 L12 6 L7.2 7.2 L6 12 L4.8 7.2 L0 6 L4.8 4.8 Z" fill="#fde68a" />
+                  </svg>
                 </span>
                 <span>SLEEP</span>
               </Link>
@@ -96,6 +103,13 @@ export default function RootLayout({
                 className="season-solstice season-pill season-pill-solstice"
               >
                 冬至快樂<span className="season-pill-hint"> · 冷知識</span>
+              </button>
+              <button
+                type="button"
+                data-season-info
+                className="season-newyear season-pill season-pill-newyear"
+              >
+                新年快樂<span className="season-pill-hint"> · 冷知識</span>
               </button>
             </div>
           </header>

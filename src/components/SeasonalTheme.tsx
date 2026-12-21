@@ -14,16 +14,18 @@ import Toast, { useToast } from "@/components/Toast";
  * 純前端，不發任何網路請求，也不寫入任何儲存。
  */
 
-export type Season = "xmas" | "solstice";
+export type Season = "xmas" | "solstice" | "newyear";
 
 const SEASON_LABEL: Record<Season, string> = {
   xmas: "🎄 聖誕主題預覽",
   solstice: "🥣 冬至主題預覽",
+  newyear: "🎆 元旦主題預覽",
 };
 
 const KEY_CODES: Record<string, Season> = {
   "1225": "xmas",
   "1222": "solstice",
+  "0101": "newyear",
 };
 
 interface SeasonFact {
@@ -63,6 +65,19 @@ const SEASON_INFO: Record<
       },
     ],
   },
+  newyear: {
+    emoji: "🎆",
+    footer: "新年快樂，今年也好好睡。",
+    facts: [
+      {
+        title: "一月為什麼叫 January？",
+        body: [
+          "January 來自羅馬神話的雅努斯（Janus）。他有兩張臉，一張看過去，一張看未來，正好適合當一年的開頭。",
+          "新年是很多人重新開始的時候。今天起床的時間，就是新作息的第一天。",
+        ],
+      },
+    ],
+  },
 };
 
 const TAP_COUNT = 5;
@@ -85,8 +100,10 @@ const SOLSTICE_DAY: Record<number, number> = {
 };
 
 export function getSeasonForDate(d = new Date()): Season | null {
-  if (d.getMonth() !== 11) return null;
+  const month = d.getMonth();
   const day = d.getDate();
+  if (month === 0 && day === 1) return "newyear";
+  if (month !== 11) return null;
   if (day === 25) return "xmas";
   if (day === (SOLSTICE_DAY[d.getFullYear()] ?? 22)) return "solstice";
   return null;
@@ -156,7 +173,13 @@ export function SeasonalTheme() {
       if (taps.current.length >= TAP_COUNT) {
         taps.current = [];
         setPreview((cur) =>
-          cur === "xmas" ? "solstice" : cur === "solstice" ? "off" : "xmas"
+          cur === "xmas"
+            ? "solstice"
+            : cur === "solstice"
+            ? "newyear"
+            : cur === "newyear"
+            ? "off"
+            : "xmas"
         );
       }
     };
