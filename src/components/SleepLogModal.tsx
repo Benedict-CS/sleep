@@ -44,28 +44,26 @@ function mmdd(ymd: string): string {
   return ymd.slice(5).replace("-", "/");
 }
 
-/** 晚上這個時間點之後記錄，視為「今晚入睡、明早起床」 */
-const TONIGHT_FROM_MINUTES = 18 * 60;
-
 /**
- * 新增紀錄時的入睡日預設值：
- * - 今天晚上（18:00 後）記一筆、且是跨午夜的睡眠 → 入睡日 = 今天，歸屬 = 明天起床日
- * - 其他情況維持「以起床日反推」（例如早上補記昨晚的睡眠）
+ * 新增紀錄時的入睡日預設值（跨午夜的睡眠，如 23:30 → 07:30）：
+ * - 起床日當天已經有夜眠紀錄（今天早上已起床記過）→ 這筆是今晚睡、明早起床：入睡日 = 起床日當天，歸屬 = 隔天
+ * - 起床日當天還沒有紀錄（例如早上補記昨晚）→ 入睡日 = 前一天，歸屬 = 當天
  */
 function defaultSleepDateForNew(
   wakeDate: string,
   sleepAt: string,
-  wakeAt: string
+  wakeAt: string,
+  logs: SleepLog[]
 ): string {
-  const now = new Date();
   const crosses = timeToMinutes(sleepAt) > timeToMinutes(wakeAt);
-  if (
-    crosses &&
-    wakeDate === getLocalDateString() &&
-    now.getHours() * 60 + now.getMinutes() >= TONIGHT_FROM_MINUTES
-  ) {
-    return wakeDate;
-  }
+  const alreadyWokeThatDay = logs.some(
+    (l) =>
+      !l.deleted_at &&
+      !l.is_nap &&
+      l.status !== "in_progress" &&
+      l.wake_date === wakeDate
+  );
+  if (crosses && alreadyWokeThatDay) return wakeDate;
   return getDefaultSleepDateForWakeDate(wakeDate, sleepAt, wakeAt);
 }
 
@@ -97,7 +95,7 @@ export default function SleepLogModal({
   const [formDate, setFormDate] = useState(() =>
     editingLog
       ? getSleepDateForLog(editingLog)
-      : defaultSleepDateForNew(initialWakeDate, formSleepAt, formWakeAt)
+      : defaultSleepDateForNew(initialWakeDate, formSleepAt, formWakeAt, logs)
   );
   const [formStatus, setFormStatus] = useState<SleepStatus>(() =>
     startAsCompleted && editingLog?.status === "in_progress"
@@ -231,7 +229,7 @@ export default function SleepLogModal({
     setFormDate(
       status === "special" || status === "in_progress"
         ? initialWakeDate
-        : defaultSleepDateForNew(initialWakeDate, sleepAt, wakeAt)
+        : defaultSleepDateForNew(initialWakeDate, sleepAt, wakeAt, logs)
     );
   }
 
