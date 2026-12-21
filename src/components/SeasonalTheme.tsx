@@ -14,18 +14,20 @@ import Toast, { useToast } from "@/components/Toast";
  * 純前端，不發任何網路請求，也不寫入任何儲存。
  */
 
-export type Season = "xmas" | "solstice" | "newyear";
+export type Season = "xmas" | "solstice" | "newyear" | "lunar";
 
 const SEASON_LABEL: Record<Season, string> = {
   xmas: "🎄 聖誕主題預覽",
   solstice: "🥣 冬至主題預覽",
   newyear: "🎆 元旦主題預覽",
+  lunar: "🧧 春節主題預覽",
 };
 
 const KEY_CODES: Record<string, Season> = {
   "1225": "xmas",
   "1222": "solstice",
   "0101": "newyear",
+  "0206": "lunar",
 };
 
 interface SeasonFact {
@@ -65,6 +67,26 @@ const SEASON_INFO: Record<
       },
     ],
   },
+  lunar: {
+    emoji: "🧧",
+    footer: "新春快樂，除夕別熬太晚，好好睡。",
+    facts: [
+      {
+        title: "為什麼除夕要守歲？",
+        body: [
+          "守歲就是除夕夜不睡，等到天亮。民間說法是守著時間，可以留住父母的壽命，所以大家會一起熬夜。",
+          "不過睡眠 App 還是建議：今年守歲可以，記得隔天早點補眠。",
+        ],
+      },
+      {
+        title: "紅色、鞭炮和春聯是在趕年獸",
+        body: [
+          "傳說有一種叫「年獸」的怪獸，怕紅色，也怕巨響。",
+          "所以過年貼紅春聯、點鞭炮、穿紅衣，都是為了把年獸嚇跑。",
+        ],
+      },
+    ],
+  },
   newyear: {
     emoji: "🎆",
     footer: "新年快樂，今年也好好睡。",
@@ -83,6 +105,21 @@ const SEASON_INFO: Record<
 const TAP_COUNT = 5;
 const TAP_WINDOW_MS = 2000;
 const FLAKE_COUNT = 18;
+
+/** 農曆春節（初一）國曆日期，MMDD。2027、2028 已查證；其餘為農曆換算。 */
+const LUNAR_NEW_YEAR: Record<number, string> = {
+  2025: "0129",
+  2026: "0217",
+  2027: "0206",
+  2028: "0126",
+  2029: "0213",
+  2030: "0203",
+  2031: "0123",
+  2032: "0211",
+  2033: "0131",
+  2034: "0219",
+  2035: "0208",
+};
 
 /** 台灣時間的冬至日期（12 月幾號）；表外年份以 22 日為預設 */
 const SOLSTICE_DAY: Record<number, number> = {
@@ -103,6 +140,8 @@ export function getSeasonForDate(d = new Date()): Season | null {
   const month = d.getMonth();
   const day = d.getDate();
   if (month === 0 && day === 1) return "newyear";
+  const mmdd = `${String(month + 1).padStart(2, "0")}${String(day).padStart(2, "0")}`;
+  if (LUNAR_NEW_YEAR[d.getFullYear()] === mmdd) return "lunar";
   if (month !== 11) return null;
   if (day === 25) return "xmas";
   if (day === (SOLSTICE_DAY[d.getFullYear()] ?? 22)) return "solstice";
@@ -172,15 +211,18 @@ export function SeasonalTheme() {
         .concat(now);
       if (taps.current.length >= TAP_COUNT) {
         taps.current = [];
-        setPreview((cur) =>
-          cur === "xmas"
-            ? "solstice"
-            : cur === "solstice"
-            ? "newyear"
-            : cur === "newyear"
-            ? "off"
-            : "xmas"
-        );
+        // 循環：聖誕 → 冬至 → 元旦 → 春節 → 關閉 → 聖誕
+        setPreview((cur) => {
+          const order: (Season | "off")[] = [
+            "xmas",
+            "solstice",
+            "newyear",
+            "lunar",
+            "off",
+          ];
+          const i = cur ? order.indexOf(cur) : -1;
+          return order[(i + 1) % order.length];
+        });
       }
     };
 

@@ -78,6 +78,15 @@ export default function RootLayout({
                     <path d="M2 9 H22" stroke="#fdba74" strokeWidth="1.2" />
                   </svg>
                   <svg
+                    className="season-lunar season-lantern"
+                    viewBox="0 0 12 14"
+                    aria-hidden="true"
+                  >
+                    <rect x="4" y="0" width="4" height="2" fill="#fde68a" />
+                    <ellipse cx="6" cy="7" rx="5" ry="5.5" fill="#dc2626" />
+                    <rect x="3.5" y="12" width="5" height="2" fill="#fde68a" />
+                  </svg>
+                  <svg
                     className="season-newyear season-spark"
                     viewBox="0 0 12 12"
                     aria-hidden="true"
@@ -110,6 +119,13 @@ export default function RootLayout({
                 className="season-newyear season-pill season-pill-newyear"
               >
                 新年快樂<span className="season-pill-hint"> · 冷知識</span>
+              </button>
+              <button
+                type="button"
+                data-season-info
+                className="season-lunar season-pill season-pill-lunar"
+              >
+                新春快樂<span className="season-pill-hint"> · 冷知識</span>
               </button>
             </div>
           </header>

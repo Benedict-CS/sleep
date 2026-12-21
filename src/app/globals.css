@@ -169,6 +169,30 @@ html[data-season="newyear"] header {
   box-shadow: 0 1px 0 rgba(250, 204, 21, 0.2), 0 8px 24px -16px rgba(250, 204, 21, 0.3);
 }
 
+/* 春節：月亮旁一顆小紅燈籠，紅金膠囊與淡紅光 */
+.season-lunar {
+  display: none;
+}
+html[data-season="lunar"] .season-lunar {
+  display: inline-block;
+}
+.season-lantern {
+  position: absolute;
+  width: 10px;
+  height: 12px;
+  top: -6px;
+  right: -6px;
+  pointer-events: none;
+}
+.season-pill-lunar {
+  color: #fecaca;
+  background: rgba(220, 38, 38, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.4);
+}
+html[data-season="lunar"] header {
+  box-shadow: 0 1px 0 rgba(220, 38, 38, 0.2), 0 8px 24px -16px rgba(250, 204, 21, 0.3);
+}
+
 /* 節日時標誌間距稍放寬，讓帽子／湯圓不碰到文字 */
 html[data-season] [data-season-trigger] {
   gap: 0.85rem;
