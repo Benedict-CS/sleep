@@ -44,6 +44,31 @@ function mmdd(ymd: string): string {
   return ymd.slice(5).replace("-", "/");
 }
 
+/** 晚上這個時間點之後記錄，視為「今晚入睡、明早起床」 */
+const TONIGHT_FROM_MINUTES = 18 * 60;
+
+/**
+ * 新增紀錄時的入睡日預設值：
+ * - 今天晚上（18:00 後）記一筆、且是跨午夜的睡眠 → 入睡日 = 今天，歸屬 = 明天起床日
+ * - 其他情況維持「以起床日反推」（例如早上補記昨晚的睡眠）
+ */
+function defaultSleepDateForNew(
+  wakeDate: string,
+  sleepAt: string,
+  wakeAt: string
+): string {
+  const now = new Date();
+  const crosses = timeToMinutes(sleepAt) > timeToMinutes(wakeAt);
+  if (
+    crosses &&
+    wakeDate === getLocalDateString() &&
+    now.getHours() * 60 + now.getMinutes() >= TONIGHT_FROM_MINUTES
+  ) {
+    return wakeDate;
+  }
+  return getDefaultSleepDateForWakeDate(wakeDate, sleepAt, wakeAt);
+}
+
 export default function SleepLogModal({
   logs,
   previewMode,
@@ -72,7 +97,7 @@ export default function SleepLogModal({
   const [formDate, setFormDate] = useState(() =>
     editingLog
       ? getSleepDateForLog(editingLog)
-      : getDefaultSleepDateForWakeDate(initialWakeDate, formSleepAt, formWakeAt)
+      : defaultSleepDateForNew(initialWakeDate, formSleepAt, formWakeAt)
   );
   const [formStatus, setFormStatus] = useState<SleepStatus>(() =>
     startAsCompleted && editingLog?.status === "in_progress"
@@ -206,7 +231,7 @@ export default function SleepLogModal({
     setFormDate(
       status === "special" || status === "in_progress"
         ? initialWakeDate
-        : getDefaultSleepDateForWakeDate(initialWakeDate, sleepAt, wakeAt)
+        : defaultSleepDateForNew(initialWakeDate, sleepAt, wakeAt)
     );
   }
 
@@ -548,6 +573,13 @@ export default function SleepLogModal({
       : getWakeDateForSleep(formDate, formSleepAt, formWakeAt);
   const isFutureDate =
     isValidDateYMD(attributedDate) && attributedDate > getLocalDateString();
+  // 今晚入睡、明早起床：歸屬是明天，這是預期的，不當成錯誤提醒
+  const isTonightPlan =
+    isFutureDate &&
+    !editingLog &&
+    formStatus !== "special" &&
+    formStatus !== "in_progress" &&
+    formDate === getLocalDateString();
 
   // 一律 4 顆：編輯進行中紀錄時以「進行中」取代「平均補記」
   const kindOptions: { value: Kind; label: string }[] =
@@ -683,7 +715,12 @@ export default function SleepLogModal({
           </div>
         )}
 
-        {isFutureDate && (
+        {isTonightPlan && (
+          <div className="text-xs text-indigo-200 bg-indigo-500/10 border border-indigo-400/30 rounded-xl px-3 py-2">
+            今晚入睡，{mmdd(attributedDate)} 早上起床的紀錄。
+          </div>
+        )}
+        {isFutureDate && !isTonightPlan && (
           <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
             {mmdd(attributedDate)} 還沒到，請確認日期（在「更多選項」可改入睡日期）。
           </div>
