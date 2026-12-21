@@ -145,13 +145,18 @@ html[data-season="xmas"] header {
   border: 1px solid rgba(251, 146, 60, 0.4);
 }
 
+/* 節日時標誌間距稍放寬，讓帽子／湯圓不碰到文字 */
+html[data-season] [data-season-trigger] {
+  gap: 0.85rem;
+}
+
 /* 冬至：月亮旁一小碗湯圓、淡淡暖光 */
 .season-bowl {
   position: absolute;
-  width: 17px;
-  height: 12px;
-  bottom: -5px;
-  right: -8px;
+  width: 23px;
+  height: 16px;
+  bottom: -7px;
+  right: -12px;
   pointer-events: none;
 }
 

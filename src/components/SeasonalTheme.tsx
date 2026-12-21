@@ -26,27 +26,49 @@ const KEY_CODES: Record<string, Season> = {
   "1222": "solstice",
 };
 
-const SEASON_FACT: Record<
+interface SeasonFact {
+  title: string;
+  body: string[];
+}
+
+/** 每個節日可有多則冷知識，小卡可按「下一則」切換 */
+const SEASON_INFO: Record<
   Season,
-  { emoji: string; title: string; body: string[]; footer: string }
+  { emoji: string; footer: string; facts: SeasonFact[] }
 > = {
   xmas: {
     emoji: "🎄",
-    title: "〈平安夜〉其實是一首晚安曲",
-    body: [
-      "〈平安夜〉（Silent Night）1818 年在奧地利一座小教堂首次演唱，當時是用吉他伴奏的。",
-      "德文原詞第一段的最後一句是「Schlaf in himmlischer Ruh」，意思是「在天堂般的寧靜中安睡」。這首聖誕歌第一段唱到最後，其實是在說晚安。",
-    ],
     footer: "聖誕快樂，今晚也好好睡。",
+    facts: [
+      {
+        title: "為什麼是 Merry Christmas，不是 Happy？",
+        body: [
+          "Merry 是比較老派的英文，意思就是「快樂、熱鬧」，很適合過節的氣氛。",
+          "1843 年狄更斯的小說《聖誕頌歌》裡一直出現「Merry Christmas」，書大受歡迎，這句話就跟著流行起來。",
+          "不過英國到現在還是有人說「Happy Christmas」，英國女王的聖誕致詞就常這樣說。",
+        ],
+      },
+      {
+        title: "〈平安夜〉其實是一首晚安曲",
+        body: [
+          "〈平安夜〉（Silent Night）1818 年在奧地利一座小教堂首次演唱，當時是用吉他伴奏的。",
+          "德文原詞第一段的最後一句是「Schlaf in himmlischer Ruh」，意思是「在天堂般的寧靜中安睡」。這首聖誕歌第一段唱到最後，其實是在說晚安。",
+        ],
+      },
+    ],
   },
   solstice: {
     emoji: "🥣",
-    title: "為什麼冬至是一年最長的夜？",
-    body: [
-      "冬至這天，太陽直射南半球最南邊的南回歸線，北半球白天最短、夜晚最長。",
-      "以台北為例，大約 06:35 日出、17:10 日落，白天只有 10.5 小時左右，夜晚將近 13.5 小時。冬至過後，白天會一天一天變長。",
+    footer: "冬至快樂，今晚是一年最長的夜，好好睡一覺。",
+    facts: [
+      {
+        title: "為什麼冬至是一年最長的夜？",
+        body: [
+          "冬至這天，太陽直射南半球最南邊的南回歸線，北半球白天最短、夜晚最長。",
+          "以台北為例，大約 06:35 日出、17:10 日落，白天只有 10.5 小時左右，夜晚將近 13.5 小時。冬至過後，白天會一天一天變長。",
+        ],
+      },
     ],
-    footer: "冬至快樂，記得吃湯圓，今晚早點睡。",
   },
 };
 
@@ -88,6 +110,7 @@ export function SeasonalTheme() {
   const [todaySeason, setTodaySeason] = useState<Season | null>(null);
   const [preview, setPreview] = useState<Season | "off" | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [factIndex, setFactIndex] = useState(0);
   const { toast, showToast, clearToast } = useToast();
   const keyBuffer = useRef("");
   const taps = useRef<number[]>([]);
@@ -128,6 +151,7 @@ export function SeasonalTheme() {
     const onClick = (e: MouseEvent) => {
       const target = e.target as Element | null;
       if (target?.closest?.("[data-season-info]")) {
+        setFactIndex(0);
         setInfoOpen(true);
         return;
       }
@@ -203,6 +227,9 @@ export function SeasonalTheme() {
     []
   );
 
+  const info = active ? SEASON_INFO[active] : null;
+  const fact = info ? info.facts[factIndex % info.facts.length] : null;
+
   return (
     <>
       {active === "xmas" && (
@@ -225,7 +252,7 @@ export function SeasonalTheme() {
           ))}
         </div>
       )}
-      {active && infoOpen && (
+      {info && fact && infoOpen && (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setInfoOpen(false);
@@ -235,28 +262,37 @@ export function SeasonalTheme() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={SEASON_FACT[active].title}
+            aria-label={fact.title}
             className="w-full max-w-md bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
           >
-            <div className="text-3xl leading-none">{SEASON_FACT[active].emoji}</div>
-            <h3 className="text-base font-bold text-slate-100">
-              {SEASON_FACT[active].title}
-            </h3>
-            {SEASON_FACT[active].body.map((p, i) => (
+            <div className="text-3xl leading-none">{info.emoji}</div>
+            <h3 className="text-base font-bold text-slate-100">{fact.title}</h3>
+            {fact.body.map((p, i) => (
               <p key={i} className="text-sm leading-relaxed text-slate-300">
                 {p}
               </p>
             ))}
-            <p className="text-sm font-semibold text-indigo-200">
-              {SEASON_FACT[active].footer}
-            </p>
-            <button
-              type="button"
-              onClick={() => setInfoOpen(false)}
-              className="w-full min-h-[44px] rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-semibold cursor-pointer active:scale-[0.98]"
-            >
-              知道了
-            </button>
+            <p className="text-sm font-semibold text-indigo-200">{info.footer}</p>
+            <div className="flex gap-2.5">
+              {info.facts.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFactIndex((i) => (i + 1) % info.facts.length)
+                  }
+                  className="flex-1 min-h-[44px] rounded-xl bg-[#151d30] border border-[#232e48] text-slate-200 text-sm font-semibold cursor-pointer active:scale-[0.98]"
+                >
+                  下一則（{factIndex + 1}/{info.facts.length}）
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInfoOpen(false)}
+                className="flex-1 min-h-[44px] rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-semibold cursor-pointer active:scale-[0.98]"
+              >
+                知道了
+              </button>
+            </div>
           </div>
         </div>
       )}
