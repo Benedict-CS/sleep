@@ -6,6 +6,7 @@ import { AuthGuard, PreviewBanner } from "@/components/AuthGuard";
 import { BottomNav } from "@/components/BottomNav";
 import { CloudRefreshManager } from "@/components/CloudRefreshManager";
 import { SeasonalTheme } from "@/components/SeasonalTheme";
+import { UpdateChecker } from "@/components/UpdateChecker";
 
 export const metadata: Metadata = {
   title: "Sleep - 睡眠作息日誌",
@@ -138,6 +139,7 @@ export default function RootLayout({
           <CloudRefreshManager />
           <BottomNav />
           <SeasonalTheme />
+          <UpdateChecker />
         </AuthGuard>
 
         <script
