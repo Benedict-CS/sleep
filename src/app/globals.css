@@ -103,42 +103,56 @@ html[data-season] .season-default {
 
 .season-hat {
   position: absolute;
-  width: 16px;
-  height: 14px;
-  top: -9px;
-  right: -7px;
+  width: 19px;
+  height: 16px;
+  top: -11px;
+  right: -9px;
   transform: rotate(18deg);
   pointer-events: none;
-}
-
-.season-greeting {
-  background: linear-gradient(90deg, #fca5a5, #fde68a, #86efac);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  letter-spacing: 0.02em;
 }
 
 html[data-season="xmas"] header {
   box-shadow: 0 1px 0 rgba(248, 113, 113, 0.18), 0 8px 24px -16px rgba(134, 239, 172, 0.35);
 }
 
-/* 冬至：月亮旁一小碗湯圓、暖粉色問候、淡淡暖光 */
-.season-bowl {
-  position: absolute;
-  width: 14px;
-  height: 10px;
-  bottom: -4px;
-  right: -6px;
-  pointer-events: none;
+/* 右上角可點的問候膠囊 */
+.season-pill {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 30px;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.season-pill:active {
+  transform: scale(0.96);
+}
+.season-pill-hint {
+  font-weight: 500;
+  opacity: 0.75;
+}
+.season-pill-xmas {
+  color: #fecaca;
+  background: rgba(220, 38, 38, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+.season-pill-solstice {
+  color: #fed7aa;
+  background: rgba(234, 88, 12, 0.14);
+  border: 1px solid rgba(251, 146, 60, 0.4);
 }
 
-.season-greeting-solstice {
-  background: linear-gradient(90deg, #fbcfe8, #fdba74);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  letter-spacing: 0.04em;
+/* 冬至：月亮旁一小碗湯圓、淡淡暖光 */
+.season-bowl {
+  position: absolute;
+  width: 17px;
+  height: 12px;
+  bottom: -5px;
+  right: -8px;
+  pointer-events: none;
 }
 
 html[data-season="solstice"] header {

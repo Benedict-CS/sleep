@@ -26,6 +26,30 @@ const KEY_CODES: Record<string, Season> = {
   "1222": "solstice",
 };
 
+const SEASON_FACT: Record<
+  Season,
+  { emoji: string; title: string; body: string[]; footer: string }
+> = {
+  xmas: {
+    emoji: "🎄",
+    title: "〈平安夜〉其實是一首晚安曲",
+    body: [
+      "〈平安夜〉（Silent Night）1818 年在奧地利一座小教堂首次演唱，當時是用吉他伴奏的。",
+      "德文原詞第一段的最後一句是「Schlaf in himmlischer Ruh」，意思是「在天堂般的寧靜中安睡」。這首聖誕歌第一段唱到最後，其實是在說晚安。",
+    ],
+    footer: "聖誕快樂，今晚也好好睡。",
+  },
+  solstice: {
+    emoji: "🥣",
+    title: "為什麼冬至是一年最長的夜？",
+    body: [
+      "冬至這天，太陽直射南半球最南邊的南回歸線，北半球白天最短、夜晚最長。",
+      "以台北為例，大約 06:35 日出、17:10 日落，白天只有 10.5 小時左右，夜晚將近 13.5 小時。冬至過後，白天會一天一天變長。",
+    ],
+    footer: "冬至快樂，記得吃湯圓，今晚早點睡。",
+  },
+};
+
 const TAP_COUNT = 5;
 const TAP_WINDOW_MS = 2000;
 const FLAKE_COUNT = 18;
@@ -63,6 +87,7 @@ function digitFromKey(e: KeyboardEvent): string | null {
 export function SeasonalTheme() {
   const [todaySeason, setTodaySeason] = useState<Season | null>(null);
   const [preview, setPreview] = useState<Season | "off" | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
   const { toast, showToast, clearToast } = useToast();
   const keyBuffer = useRef("");
   const taps = useRef<number[]>([]);
@@ -102,6 +127,10 @@ export function SeasonalTheme() {
 
     const onClick = (e: MouseEvent) => {
       const target = e.target as Element | null;
+      if (target?.closest?.("[data-season-info]")) {
+        setInfoOpen(true);
+        return;
+      }
       if (!target?.closest?.("[data-season-trigger]")) return;
       const now = Date.now();
       taps.current = taps.current
@@ -131,6 +160,19 @@ export function SeasonalTheme() {
 
   const active: Season | null =
     preview === "off" ? null : preview ?? todaySeason;
+
+  useEffect(() => {
+    if (!active) setInfoOpen(false);
+  }, [active]);
+
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setInfoOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [infoOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -181,6 +223,41 @@ export function SeasonalTheme() {
               }}
             />
           ))}
+        </div>
+      )}
+      {active && infoOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInfoOpen(false);
+          }}
+          className="fixed inset-0 z-[55] bg-black/60 flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={SEASON_FACT[active].title}
+            className="w-full max-w-md bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
+          >
+            <div className="text-3xl leading-none">{SEASON_FACT[active].emoji}</div>
+            <h3 className="text-base font-bold text-slate-100">
+              {SEASON_FACT[active].title}
+            </h3>
+            {SEASON_FACT[active].body.map((p, i) => (
+              <p key={i} className="text-sm leading-relaxed text-slate-300">
+                {p}
+              </p>
+            ))}
+            <p className="text-sm font-semibold text-indigo-200">
+              {SEASON_FACT[active].footer}
+            </p>
+            <button
+              type="button"
+              onClick={() => setInfoOpen(false)}
+              className="w-full min-h-[44px] rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-semibold cursor-pointer active:scale-[0.98]"
+            >
+              知道了
+            </button>
+          </div>
         </div>
       )}
       <Toast toast={toast} onDone={clearToast} />

@@ -83,12 +83,20 @@ export default function RootLayout({
               <span className="text-[11px] text-slate-400 font-medium season-default">
                 每日作息追蹤
               </span>
-              <span className="text-[11px] font-semibold season-xmas season-greeting">
-                Merry Christmas
-              </span>
-              <span className="text-[11px] font-semibold season-solstice season-greeting-solstice">
-                冬至 · 最長的夜
-              </span>
+              <button
+                type="button"
+                data-season-info
+                className="season-xmas season-pill season-pill-xmas"
+              >
+                聖誕快樂<span className="season-pill-hint"> · 冷知識</span>
+              </button>
+              <button
+                type="button"
+                data-season-info
+                className="season-solstice season-pill season-pill-solstice"
+              >
+                冬至快樂<span className="season-pill-hint"> · 冷知識</span>
+              </button>
             </div>
           </header>
 
