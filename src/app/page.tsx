@@ -28,6 +28,7 @@ import {
 import {
   LONG_IN_PROGRESS_MINUTES,
   computeSleepStats,
+  formatSleepDateTimeRange,
   getInProgressElapsedMinutes,
   getWakeDateForSleep,
   getLocalDateString,
@@ -586,11 +587,9 @@ export default function HomePage() {
                         </>
                       ) : (
                         <>
-                          <span className="font-mono text-xs font-bold text-slate-200 whitespace-nowrap">
-                            {log.wake_date.slice(5).replace("-", "/")}
-                          </span>
-                          <span className="font-mono text-xs text-slate-300 whitespace-nowrap">
-                            {log.sleep_at || "--"} → {log.wake_at || "--"}
+                          <span className="font-mono text-xs text-slate-200">
+                            {formatSleepDateTimeRange(log) ||
+                              `${log.wake_date.slice(5).replace("-", "/")} ${log.sleep_at || "--"} → ${log.wake_at || "--"}`}
                           </span>
                           <span
                             className={`font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full border ${badgeColor}`}
