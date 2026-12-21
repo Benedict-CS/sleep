@@ -108,10 +108,19 @@ export default function AnalyticsPage() {
           {(stats.count !== stats.totalDays ||
             stats.specialCount > 0 ||
             stats.estimatedCount > 0) && (
-            <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-              實測 {stats.count} 筆
-              {stats.specialCount > 0 ? ` · 特殊 ${stats.specialCount} 筆` : ""}
-              {stats.estimatedCount > 0 ? ` · 補記 ${stats.estimatedCount} 筆` : ""}
+            <div className="text-[11px] text-slate-400 mt-0.5 font-mono space-y-0.5">
+              <div>實測 {stats.count} 筆</div>
+              {(stats.specialCount > 0 || stats.estimatedCount > 0) && (
+                <div>
+                  {[
+                    stats.specialCount > 0 ? `特殊 ${stats.specialCount}` : null,
+                    stats.estimatedCount > 0 ? `補記 ${stats.estimatedCount}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}{" "}
+                  筆
+                </div>
+              )}
             </div>
           )}
         </div>

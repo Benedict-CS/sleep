@@ -17,6 +17,48 @@ import {
   type SleepPreferences,
 } from "@/lib/sleep-preferences";
 
+/** 24 小時制的時／分下拉選單（不受手機系統語言影響，固定顯示 00–23 時） */
+function TimeSelect({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (hhmm: string) => void;
+}) {
+  const [hh, mm] = /^\d{1,2}:\d{2}$/.test(value) ? value.split(":") : ["23", "30"];
+  const selectClass =
+    "rounded-xl bg-[#080b14] border border-[#232e48] px-2.5 py-2.5 text-base text-slate-100 font-mono focus:outline-none focus:border-indigo-400";
+  return (
+    <div className="mt-1 flex items-center gap-1.5">
+      <select
+        aria-label="小時"
+        value={String(parseInt(hh, 10)).padStart(2, "0")}
+        onChange={(e) => onChange(`${e.target.value}:${mm}`)}
+        className={`flex-1 min-w-0 ${selectClass}`}
+      >
+        {Array.from({ length: 24 }, (_, i) => (
+          <option key={i} value={String(i).padStart(2, "0")}>
+            {String(i).padStart(2, "0")} 時
+          </option>
+        ))}
+      </select>
+      <span className="text-slate-400 font-mono">:</span>
+      <select
+        aria-label="分鐘"
+        value={mm}
+        onChange={(e) => onChange(`${hh.padStart(2, "0")}:${e.target.value}`)}
+        className={`flex-1 min-w-0 ${selectClass}`}
+      >
+        {Array.from({ length: 60 }, (_, i) => (
+          <option key={i} value={String(i).padStart(2, "0")}>
+            {String(i).padStart(2, "0")} 分
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const [auth, setAuth] = useState<AuthState | null>(() => getAuthHint());
@@ -129,21 +171,20 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4">
-        <h1 className="text-base font-bold text-slate-100 flex items-center gap-2">
-          <Settings className="w-4 h-4 text-indigo-300" />
-          設定
-        </h1>
-        {auth?.user && (
-          <p className="text-xs text-slate-400 mt-1">帳號：{auth.user}</p>
-        )}
-      </div>
-
       <form
         onSubmit={handleSave}
         className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-4"
       >
-        <div>
+        <div className="flex items-baseline justify-between gap-2">
+          <h1 className="text-base font-bold text-slate-100 flex items-center gap-2">
+            <Settings className="w-4 h-4 text-indigo-300" />
+            設定
+          </h1>
+          {auth?.user && (
+            <span className="text-xs text-slate-400">帳號：{auth.user}</span>
+          )}
+        </div>
+        <div className="border-t border-[#232e48] pt-4">
           <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
             <Clock3 className="w-4 h-4 text-indigo-300" />
             預設目標睡眠時間
@@ -157,32 +198,20 @@ export default function SettingsPage() {
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-xs text-slate-400">
             預設目標入睡時間
-            <input
-              type="time"
+            <TimeSelect
               value={preferences.bedtime}
-              onChange={(e) =>
-                setPreferences((current) => ({
-                  ...current,
-                  bedtime: e.target.value,
-                }))
+              onChange={(v) =>
+                setPreferences((current) => ({ ...current, bedtime: v }))
               }
-              required
-              className="mt-1 w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
             />
           </label>
           <label className="block text-xs text-slate-400">
             預設目標起床時間
-            <input
-              type="time"
+            <TimeSelect
               value={preferences.wakeTime}
-              onChange={(e) =>
-                setPreferences((current) => ({
-                  ...current,
-                  wakeTime: e.target.value,
-                }))
+              onChange={(v) =>
+                setPreferences((current) => ({ ...current, wakeTime: v }))
               }
-              required
-              className="mt-1 w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
             />
           </label>
         </div>

@@ -410,9 +410,9 @@ export default function HomePage() {
           <button
             onClick={handleStartSleep}
             disabled={saving || loading}
-            className="min-h-[48px] flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-[#151d30] hover:bg-[#1b253d] disabled:opacity-50 border border-indigo-400/30 text-indigo-200 font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
+            className="min-h-[48px] flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-500/20 hover:bg-indigo-500/30 disabled:opacity-50 border border-indigo-400/50 text-indigo-100 font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
           >
-            <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
+            <Moon className="w-4 h-4 text-indigo-200 shrink-0" />
             準備睡覺
           </button>
           <button

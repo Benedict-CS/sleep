@@ -21,6 +21,14 @@ function shiftMonth(monthKey: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** 「2026-12-21」→「12/21（一）起床紀錄」，與其他頁面的日期格式一致 */
+function formatWakeHeading(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return `${ymd} 起床紀錄`;
+  const weekday = "日一二三四五六"[new Date(y, m - 1, d).getDay()];
+  return `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}（${weekday}）起床紀錄`;
+}
+
 export default function CalendarPage() {
   const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
   const [previewMode, setPreviewMode] = useState(false);
@@ -254,7 +262,7 @@ export default function CalendarPage() {
                       : `${(dur / 60).toFixed(1)}h`
                     : napLogs.length > 0
                     ? "午睡"
-                    : "·"}
+                    : "\u00A0"}
                 </span>
               </button>
             );
@@ -287,7 +295,7 @@ export default function CalendarPage() {
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="text-xs font-mono font-bold text-indigo-300">
-            {selectedDate}（起床日）紀錄明細
+            {formatWakeHeading(selectedDate)}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {estimatedForSelected && (
