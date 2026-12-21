@@ -212,7 +212,7 @@ export default function SettingsPage() {
               變更密碼
             </h2>
             <p className="text-[11px] text-slate-400 mt-1">
-              新密碼至少 6 個字元。改好後可在 Supabase 的 sleep_account_passwords 表查看。
+              新密碼至少 6 個字元。
             </p>
           </div>
           <input
