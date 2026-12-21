@@ -290,7 +290,7 @@ export function SeasonalTheme() {
 
   return (
     <>
-      {active === "xmas" && (
+      {(active === "xmas" || active === "solstice" || active === "newyear") && (
         <div className="season-snow" aria-hidden="true">
           {flakes.map((f, i) => (
             <span
