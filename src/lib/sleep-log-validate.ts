@@ -29,7 +29,7 @@ export type SleepLogInputResult =
   | { ok: false; error: string };
 
 /**
- * 檢查外部送入的睡眠紀錄（API 請求、JSON 備份），只留下已知欄位，
+ * 檢查 API 收到的睡眠紀錄，只留下已知欄位，
  * 並由起床日重新推導 month_key / year。
  */
 export function normalizeSleepLogInput(

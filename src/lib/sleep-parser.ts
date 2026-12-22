@@ -1,4 +1,3 @@
-import { normalizeSleepLogInput } from "./sleep-log-validate";
 import type { ParsedSleepLine, SleepLog, SleepParseResult } from "./types";
 
 /**
@@ -198,76 +197,12 @@ export function exportLogsToClassicText(logs: SleepLog[]): string {
 }
 
 /**
- * 還原「下載 JSON 備份」的內容：保留原本 id，供匯入比對是否已存在。
- * 不是 JSON 陣列時回傳 null，改走純文字解析。
- */
-function parseSleepBackupJson(
-  rawInput: string,
-  defaultYear: number
-): SleepParseResult | null {
-  const text = rawInput.trim();
-  if (!text.startsWith("[")) return null;
-  let rows: unknown;
-  try {
-    rows = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(rows)) return null;
-
-  const result: SleepParseResult = {
-    year: defaultYear,
-    logs: [],
-    parsedLines: [],
-    mismatches: [],
-    specials: [],
-    comments: [],
-    unparsed: [],
-  };
-  rows.forEach((row, index) => {
-    const lineNumber = index + 1;
-    const normalized = normalizeSleepLogInput(row);
-    if (!normalized.ok) {
-      const bad: ParsedSleepLine = {
-        lineNumber,
-        raw: `第 ${lineNumber} 筆備份：${normalized.error}`,
-        kind: "comment",
-      };
-      result.parsedLines.push(bad);
-      result.unparsed.push(bad);
-      return;
-    }
-    const { log } = normalized;
-    // 進行中的打卡與已刪除的紀錄不還原
-    if (log.status === "in_progress" || (row as SleepLog).deleted_at) return;
-    const item: ParsedSleepLine = {
-      lineNumber,
-      raw: formatSleepLine(log),
-      kind: log.status === "special" ? "special" : "sleep",
-      wake_date: log.wake_date,
-      sleep_at: log.sleep_at,
-      wake_at: log.wake_at,
-      duration_min: log.duration_min,
-      note: log.note,
-      log,
-    };
-    result.logs.push(log);
-    result.parsedLines.push(item);
-    if (log.status === "special") result.specials.push(item);
-  });
-  return result;
-}
-
-/**
  * Parse raw multi-line sleep text (2022–2026 style) into structured SleepLog entries.
  */
 export function parseSleepText(
   rawInput: string,
   defaultYear = new Date().getFullYear()
 ): SleepParseResult {
-  const backup = parseSleepBackupJson(rawInput, defaultYear);
-  if (backup) return backup;
-
   const rawLines = rawInput.split(/\r?\n/);
   let currentYear = defaultYear;
   let prevMonth: number | null = null;

@@ -402,24 +402,6 @@ assert.equal(trickyBack.logs[1].note, "第一行 第二行");
 assert.equal(trickyBack.logs[2].wake_date, "2027-01-01");
 assert.equal(planSleepImport(trickyBack.logs, tricky).toInsert.length, 0);
 
-// JSON 備份可貼回還原，id 與內容不變；進行中、已刪除與壞資料不匯入
-const backupLogs = [...appLogs, ...tricky];
-const restored = parseSleepText(
-  JSON.stringify([
-    ...backupLogs,
-    { ...appLogs[0], id: "live", status: "in_progress", wake_at: null },
-    { ...appLogs[0], id: "gone", deleted_at: "2026-12-20T00:00:00Z" },
-    { ...appLogs[0], id: "bad", wake_date: "2026-02-30" },
-  ]),
-  2026
-);
-assert.deepEqual(restored.logs.map((l) => l.id), backupLogs.map((l) => l.id));
-assert.equal(restored.logs[3].note, "第一行\n第二行");
-assert.equal(restored.unparsed.length, 1);
-assert.equal(planSleepImport(restored.logs, backupLogs).toInsert.length, 0);
-assert.equal(planSleepImport(restored.logs, []).toInsert.length, backupLogs.length);
-assert.equal(parseSleepText("[午睡]").comments.length, 1);
-
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
 );
