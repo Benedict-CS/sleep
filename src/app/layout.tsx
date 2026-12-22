@@ -40,18 +40,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-TW">
-      <head>
-        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta
-          name="apple-mobile-web-app-status-bar-style"
-          content="black-translucent"
-        />
-      </head>
       <body className="antialiased bg-[#080b14] text-slate-100 min-h-[100dvh]">
         <AuthGuard>
-          <header className="sticky top-0 z-40 bg-[#080b14]/90 backdrop-blur-md border-b border-[#232e48]/70 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 pb-3">
-            <div className="max-w-3xl mx-auto w-full flex items-center justify-between">
+          <header className="sticky top-0 z-40 bg-[#080b14]/90 backdrop-blur-md border-b border-[#232e48]/70 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+            <div className="max-w-3xl mx-auto w-full pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 flex items-center justify-between">
               <Link
                 href="/"
                 data-season-trigger

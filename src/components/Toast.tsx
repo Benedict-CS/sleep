@@ -23,15 +23,20 @@ export default function Toast({
     return () => window.clearTimeout(timer);
   }, [toast, onDone, durationMs]);
 
-  if (!toast) return null;
+  // 外層常駐，螢幕閱讀器才會朗讀後來出現的文字
   return (
     <div
       role="status"
-      aria-live="polite"
-      onClick={onDone}
-      className="fixed left-1/2 -translate-x-1/2 z-[60] bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] max-w-[calc(100vw-2rem)] px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-600 text-sm text-slate-100 font-semibold shadow-lg whitespace-nowrap overflow-hidden text-ellipsis"
+      className="fixed inset-x-0 z-[60] bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] px-4 flex justify-center pointer-events-none"
     >
-      {toast.text}
+      {toast && (
+        <div
+          onClick={onDone}
+          className="pointer-events-auto max-w-md px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-600 text-sm text-slate-100 text-center font-semibold shadow-lg"
+        >
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }

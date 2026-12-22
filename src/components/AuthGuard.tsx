@@ -55,11 +55,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function refresh() {
+  async function refresh(): Promise<AuthState | null> {
     try {
       const s = await fetchAuthState();
       setState(s);
       setError(null);
+      return s;
     } catch {
       const hint = getAuthHint();
       if (hint) {
@@ -76,6 +77,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         );
         setError((prev) => prev ?? "目前無法連線至伺服器，請連線後再試");
       }
+      return null;
     }
   }
 
@@ -86,6 +88,10 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     }
     refresh();
 
+    // 開啟時離線而停在登入畫面：恢復連線後自動再確認一次登入狀態
+    const onOnline = () => {
+      if (!getAuthHint()) refresh();
+    };
     const onAuthExpired = () => {
       setState({
         authenticated: false,
@@ -104,9 +110,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       });
       setError(null);
     };
+    window.addEventListener("online", onOnline);
     window.addEventListener("sleep:auth_expired", onAuthExpired);
     window.addEventListener("sleep:logged_out", onLoggedOut);
     return () => {
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("sleep:auth_expired", onAuthExpired);
       window.removeEventListener("sleep:logged_out", onLoggedOut);
     };
@@ -114,6 +122,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
+    if (!username.trim() || !password) {
+      setError("請輸入帳號和密碼");
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
@@ -135,7 +148,14 @@ export function AuthGuard({ children }: { children: ReactNode }) {
             supabaseConfigured: true,
           }
         );
-        await refresh();
+        const next = await refresh();
+        if (next && next.authConfigured && !next.authenticated) {
+          setError("無法保持登入，請確認瀏覽器允許 Cookie 後再試。");
+          return;
+        }
+        // 登入表單的狀態會保留到登出後，密碼用完就清掉
+        setPassword("");
+        setShowPass(false);
         router.replace("/");
       }
     } catch {
@@ -187,9 +207,13 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
           <div className="space-y-3 pt-1">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">帳號</label>
+              <label htmlFor="login-username" className="block text-xs text-slate-400 mb-1">帳號</label>
               <input
+                id="login-username"
                 type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
@@ -198,21 +222,22 @@ export function AuthGuard({ children }: { children: ReactNode }) {
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">密碼</label>
+              <label htmlFor="login-password" className="block text-xs text-slate-400 mb-1">密碼</label>
               <div className="relative">
                 <input
+                  id="login-password"
                   type={showPass ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                   placeholder="輸入密碼"
-                  className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 pr-11 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
+                  className="w-full rounded-xl bg-[#080b14] border border-[#232e48] px-3 py-2.5 pr-12 text-base text-slate-100 focus:outline-none focus:border-indigo-400"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg cursor-pointer"
-                  aria-label="顯示或隱藏密碼"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg cursor-pointer"
+                  aria-label={showPass ? "隱藏密碼" : "顯示密碼"}
                 >
                   {showPass ? (
                     <EyeOff className="w-4 h-4" />
@@ -229,7 +254,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           </div>
 
           {error && (
-            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+            <div role="alert" className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
               {error}
             </div>
           )}

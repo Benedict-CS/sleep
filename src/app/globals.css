@@ -64,6 +64,14 @@ button {
   touch-action: manipulation;
 }
 
+/* 鍵盤操作時的焦點框（較舊的瀏覽器會忽略，沿用預設樣式） */
+a:focus-visible,
+button:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -111,6 +119,7 @@ html[data-season="xmas"] header {
 
 /* 右上角可點的問候膠囊 */
 .season-pill {
+  position: relative;
   min-height: 32px;
   padding: 0 12px;
   border-radius: 9999px;
@@ -120,6 +129,14 @@ html[data-season="xmas"] header {
   white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+.season-pill::after {
+  content: "";
+  position: absolute;
+  top: -7px;
+  right: 0;
+  bottom: -7px;
+  left: 0;
 }
 .season-pill:active {
   transform: scale(0.96);

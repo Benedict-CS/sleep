@@ -33,7 +33,7 @@ export function SnowSetting() {
         >
           {reducedMotion
             ? "此裝置已開啟「減少動態效果」，因此目前不會顯示下雪。"
-            : "12 月到 2 月和聖誕、元旦時飄雪，只套用在此裝置。"}
+            : "12 月到 2 月飄雪，只套用在此裝置。"}
         </span>
       </span>
       <span

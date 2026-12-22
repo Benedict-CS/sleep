@@ -112,6 +112,7 @@ export function SeasonalTheme() {
   const [factIndex, setFactIndex] = useState(0);
   const { toast, showToast, clearToast } = useToast();
   const keyBuffer = useRef("");
+  const dialogRef = useRef<HTMLDivElement>(null);
   const taps = useRef<number[]>([]);
 
   // 開啟時與切回 App 時各檢查一次日期（不輪詢）
@@ -194,11 +195,28 @@ export function SeasonalTheme() {
 
   useEffect(() => {
     if (!infoOpen) return;
+    const opener = document.activeElement;
+    const buttons = () =>
+      Array.from(
+        dialogRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []
+      );
+    const list = buttons();
+    list[list.length - 1]?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setInfoOpen(false);
+      if (e.key !== "Tab") return;
+      // 焦點留在小卡內
+      const items = buttons();
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      e.preventDefault();
+      const step = e.shiftKey ? -1 : 1;
+      items[(i + step + items.length) % items.length]?.focus();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
   }, [infoOpen]);
 
   useEffect(() => {
@@ -272,13 +290,14 @@ export function SeasonalTheme() {
           className="fixed inset-0 z-[55] bg-black/60 flex items-end sm:items-center justify-center sm:p-4"
         >
           <div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={fact.title}
-            className="w-full max-w-md bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
+            className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-[#101626] border border-[#232e48] rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
           >
-            <div className="text-3xl leading-none">{info.emoji}</div>
-            <h3 className="text-base font-bold text-slate-100">{fact.title}</h3>
+            <div className="text-3xl leading-none" aria-hidden="true">{info.emoji}</div>
+            <h2 className="text-base font-bold text-slate-100">{fact.title}</h2>
             {fact.body.map((p, i) => (
               <p key={i} className="text-sm leading-relaxed text-slate-300">
                 {p}

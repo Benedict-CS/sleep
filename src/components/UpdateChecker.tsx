@@ -16,15 +16,34 @@ export function UpdateChecker() {
   useEffect(() => {
     if (!CURRENT_VERSION) return;
     let busy = false;
+    let checkedAt = 0;
+
+    // 儲存空間被封鎖時改用記憶體計時，仍維持每小時最多一次
+    const lastCheckedAt = () => {
+      try {
+        return Math.max(checkedAt, Number(localStorage.getItem(CHECK_KEY)) || 0);
+      } catch {
+        return checkedAt;
+      }
+    };
+    const markChecked = () => {
+      checkedAt = Date.now();
+      try {
+        localStorage.setItem(CHECK_KEY, String(checkedAt));
+      } catch {}
+    };
 
     const check = async () => {
       if (busy || document.visibilityState !== "visible") return;
-      const last = Number(localStorage.getItem(CHECK_KEY) || 0);
-      if (Date.now() - last < CHECK_INTERVAL_MS) return;
+      if (navigator.onLine === false) return;
+      // 裝置時間曾調快時，未來的時間戳不算數
+      const elapsed = Date.now() - lastCheckedAt();
+      if (elapsed >= 0 && elapsed < CHECK_INTERVAL_MS) return;
       busy = true;
       try {
-        localStorage.setItem(CHECK_KEY, String(Date.now()));
         const res = await fetch("/version.json", { cache: "no-store" });
+        // 有收到回應才算檢查過；離線失敗不會白白等一小時
+        markChecked();
         if (!res.ok) return;
         const data = await res.json();
         if (data?.version && data.version !== CURRENT_VERSION) {
@@ -43,12 +62,15 @@ export function UpdateChecker() {
 
   if (!hasUpdate) return null;
   return (
-    <div className="fixed left-1/2 -translate-x-1/2 z-[45] top-[calc(env(safe-area-inset-top,0px)+4rem)] w-[calc(100vw-2rem)] max-w-sm flex items-center gap-2 rounded-xl bg-indigo-500 text-white shadow-lg pl-4 pr-1.5 py-1.5">
+    <div
+      role="status"
+      className="fixed left-1/2 -translate-x-1/2 z-[45] bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] w-[calc(100vw-2rem)] max-w-sm flex items-center gap-2 rounded-xl bg-indigo-500 text-white shadow-lg pl-4 pr-1.5 py-1.5"
+    >
       <span className="flex-1 text-sm font-semibold">有新版本</span>
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="min-h-[40px] px-3 rounded-lg bg-white/20 hover:bg-white/30 text-sm font-semibold cursor-pointer active:scale-95"
+        className="min-h-[44px] px-3 rounded-lg bg-white/20 hover:bg-white/30 text-sm font-semibold cursor-pointer active:scale-95"
       >
         點一下更新
       </button>
@@ -56,7 +78,7 @@ export function UpdateChecker() {
         type="button"
         onClick={() => setHasUpdate(false)}
         aria-label="稍後再說"
-        className="min-w-[40px] min-h-[40px] rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+        className="min-w-[44px] min-h-[44px] rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
       >
         ✕
       </button>

@@ -19,7 +19,7 @@ export default function ErrorBanner({
         type="button"
         onClick={onClose}
         aria-label="關閉訊息"
-        className="shrink-0 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+        className="shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-300 hover:bg-rose-500/15 cursor-pointer"
       >
         <X className="w-4 h-4" />
       </button>
