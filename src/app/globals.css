@@ -47,6 +47,12 @@ body {
   word-break: break-word;
 }
 
+/* 整個畫面高；iOS 15.4 以前沒有 dvh，退回 vh */
+.min-h-app {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 input, textarea, select {
   user-select: auto;
   touch-action: auto;

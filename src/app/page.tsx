@@ -62,6 +62,8 @@ export default function HomePage() {
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  // 逾時後可能其實已存進雲端；重按「準備睡覺」沿用同一個編號，不會多出第二筆進行中
+  const pendingLiveIdRef = useRef<string | null>(null);
 
   // Modal state
   const [showForm, setShowForm] = useState(false);
@@ -176,8 +178,9 @@ export default function HomePage() {
       );
       const sleepDate = rounded.date;
       const nowIso = new Date().toISOString();
+      pendingLiveIdRef.current ??= `sleep_live_${Date.now()}`;
       const log: SleepLog = {
-        id: `sleep_live_${Date.now()}`,
+        id: pendingLiveIdRef.current,
         wake_date: sleepDate,
         month_key: sleepDate.slice(0, 7),
         year: parseInt(sleepDate.slice(0, 4), 10),
@@ -191,6 +194,7 @@ export default function HomePage() {
         updated_at: nowIso,
       };
       await saveSleepLog(log, previewMode);
+      pendingLiveIdRef.current = null;
       await refresh(true);
       showToast(`已開始記錄 · ${rounded.time} 入睡`);
     } catch (err: any) {

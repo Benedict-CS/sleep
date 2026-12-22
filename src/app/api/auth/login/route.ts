@@ -8,7 +8,7 @@ import {
 } from "@/lib/server/auth";
 import {
   clearFailures,
-  getThrottleKey,
+  getLoginThrottleKey,
   getThrottleWaitSeconds,
   recordFailure,
   throttleMessage,
@@ -26,7 +26,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const throttleKey = getThrottleKey(req, "login");
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { success: false, error: "請求格式錯誤" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    const username = typeof body?.username === "string" ? body.username : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+
+    const throttleKey = getLoginThrottleKey(req, username);
     const waitSeconds = getThrottleWaitSeconds(throttleKey);
     if (waitSeconds > 0) {
       return NextResponse.json(
@@ -38,15 +48,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== "object") {
-      return NextResponse.json(
-        { success: false, error: "請求格式錯誤" },
-        { status: 400, headers: { "Cache-Control": "no-store" } }
-      );
-    }
-    const username = typeof body?.username === "string" ? body.username : "";
-    const password = typeof body?.password === "string" ? body.password : "";
     const check = await verifyCredentials(username, password);
     if (!check.valid) {
       recordFailure(throttleKey);

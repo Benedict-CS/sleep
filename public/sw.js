@@ -74,6 +74,14 @@ async function savePages(path, response) {
   await trimCache(CACHE_NAME, MAX_STATIC_ENTRIES);
 }
 
+/** 第一次安裝時頁面不是經由這裡載入的，由頁面通知補存；已存過就不再連網 */
+async function saveFirstPages() {
+  const cache = await caches.open(CACHE_NAME);
+  if (await cache.match("/")) return;
+  const response = await fetch("/");
+  if (response.ok && !response.redirected) await savePages("/", response);
+}
+
 /** 離線：檔案齊全才給已存的頁面，否則會卡在載入畫面，改給離線說明頁 */
 async function offlineResponse(path) {
   const cache = await caches.open(CACHE_NAME);
@@ -117,6 +125,12 @@ self.addEventListener("activate", (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "save-pages") {
+    event.waitUntil(saveFirstPages().catch(() => {}));
+  }
 });
 
 self.addEventListener("fetch", (event) => {

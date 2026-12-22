@@ -40,7 +40,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-TW">
-      <body className="antialiased bg-[#080b14] text-slate-100 min-h-[100dvh]">
+      <body className="antialiased bg-[#080b14] text-slate-100 min-h-app">
         <AuthGuard>
           <header className="sticky top-0 z-40 bg-[#080b14]/90 backdrop-blur-md border-b border-[#232e48]/70 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
             <div className="max-w-3xl mx-auto w-full pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 flex items-center justify-between">
@@ -122,7 +122,12 @@ export default function RootLayout({
             __html: `
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').catch(function(err) {
+                  navigator.serviceWorker.register('/sw.js').then(function() {
+                    return navigator.serviceWorker.ready;
+                  }).then(function(reg) {
+                    // 第一次開啟時頁面還不受 Service Worker 控制，請它補存離線頁面
+                    if (reg.active) reg.active.postMessage('save-pages');
+                  }).catch(function(err) {
                     console.warn('SW registration failed:', err);
                   });
                 });

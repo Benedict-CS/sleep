@@ -167,7 +167,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   if (state === null) {
     return (
-      <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] flex items-center justify-center bg-[#080b14] text-slate-400">
+      <div className="min-h-app pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] flex items-center justify-center bg-[#080b14] text-slate-400">
         <div className="flex items-center gap-2 text-sm">
           <Moon className="w-5 h-5 text-indigo-400 animate-pulse" />
           <span>載入睡眠紀錄中…</span>
@@ -187,7 +187,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   if (!state.authenticated) {
     return (
-      <div className="min-h-[100dvh] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-center bg-[#080b14] px-4">
+      <div className="min-h-app pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-center bg-[#080b14] px-4">
         <form
           onSubmit={handleLogin}
           className="w-full max-w-sm bg-[#101626] border border-[#232e48] rounded-2xl p-6 shadow-2xl space-y-4"

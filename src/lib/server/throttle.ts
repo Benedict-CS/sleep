@@ -8,6 +8,11 @@ const MAX_KEYS = 1000;
 
 const failures = new Map<string, { count: number; resetAt: number }>();
 
+/** 登入以「位址＋帳號」計次：同一個 Wi-Fi 上另一個人打錯密碼，不會連帶鎖住自己 */
+export function getLoginThrottleKey(req: Request, username: string): string {
+  return getThrottleKey(req, `login:${username.trim().toLowerCase().slice(0, 64)}`);
+}
+
 export function getThrottleKey(req: Request, scope: string): string {
   const forwarded = req.headers.get("x-forwarded-for") || "";
   const ip =

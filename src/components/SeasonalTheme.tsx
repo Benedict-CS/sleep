@@ -12,6 +12,7 @@ import {
   type SeasonPreview,
 } from "@/lib/season";
 import { useReducedMotion, useSnowEnabled } from "@/lib/use-snow";
+import { useToday } from "@/lib/use-today";
 
 /**
  * 節日小彩蛋與冬季飄雪（日期一律用裝置當地日期，規則在 lib/season.ts）。
@@ -102,6 +103,7 @@ function digitFromKey(e: KeyboardEvent): string | null {
 }
 
 export function SeasonalTheme() {
+  const today = useToday();
   const [todaySeason, setTodaySeason] = useState<Season | null>(null);
   const [preview, setPreview] = useState<SeasonPreview>(null);
   const [winter, setWinter] = useState(false);
@@ -115,19 +117,16 @@ export function SeasonalTheme() {
   const dialogRef = useRef<HTMLDivElement>(null);
   const taps = useRef<number[]>([]);
 
-  // 開啟時與切回 App 時各檢查一次日期（不輪詢）
+  // 換日時（含切回 App、畫面開著過午夜）重新判斷節日與季節
   useEffect(() => {
-    const check = () => {
-      const now = new Date();
-      setTodaySeason(getSeasonForDate(now));
-      setWinter(isWinter(now));
-    };
-    check();
-    const onVisible = () => {
-      const isHidden = document.visibilityState === "hidden";
-      setHidden(isHidden);
-      if (!isHidden) check();
-    };
+    const now = new Date();
+    setTodaySeason(getSeasonForDate(now));
+    setWinter(isWinter(now));
+  }, [today]);
+
+  // 切到背景時暫停飄雪
+  useEffect(() => {
+    const onVisible = () => setHidden(document.visibilityState === "hidden");
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);

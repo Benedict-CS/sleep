@@ -24,6 +24,13 @@ export function isValidTimeHHMM(value: unknown): value is string {
   return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
+/** 補齊「7:05」這類少一位數的時間；無效時回傳 null */
+export function normalizeTimeHHMM(value: unknown): string | null {
+  const padded =
+    typeof value === "string" && /^\d:/.test(value) ? `0${value}` : value;
+  return isValidTimeHHMM(padded) ? padded : null;
+}
+
 export type SleepLogInputResult =
   | { ok: true; log: SleepLog }
   | { ok: false; error: string };
@@ -52,10 +59,12 @@ export function normalizeSleepLogInput(
   const status = (raw.status ?? "normal") as SleepStatus;
   if (STATUSES.indexOf(status) === -1) return fail("紀錄類型無效");
 
+  const times: Record<string, string | null> = { sleep_at: null, wake_at: null };
   for (const key of ["sleep_at", "wake_at"]) {
-    if (raw[key] != null && !isValidTimeHHMM(raw[key])) {
-      return fail("時間無效，格式需為 HH:MM");
-    }
+    if (raw[key] == null) continue;
+    const time = normalizeTimeHHMM(raw[key]);
+    if (!time) return fail("時間無效，格式需為 HH:MM");
+    times[key] = time;
   }
   for (const key of ["duration_min", "reported_duration_min"]) {
     const value = raw[key];
@@ -88,8 +97,8 @@ export function normalizeSleepLogInput(
     wake_date: raw.wake_date,
     month_key: raw.wake_date.slice(0, 7),
     year: parseInt(raw.wake_date.slice(0, 4), 10),
-    sleep_at: (raw.sleep_at as string | null | undefined) ?? null,
-    wake_at: (raw.wake_at as string | null | undefined) ?? null,
+    sleep_at: times.sleep_at,
+    wake_at: times.wake_at,
     duration_min: (raw.duration_min as number | null | undefined) ?? null,
     status,
     is_nap: raw.is_nap === true,

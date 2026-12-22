@@ -39,7 +39,7 @@ for (const bad of [
   { ...base, wake_date: "2026-02-30" },
   { ...base, wake_date: "2026-1-1" },
   { ...base, sleep_at: "25:00" },
-  { ...base, wake_at: "7:30" },
+  { ...base, wake_at: "7:3" },
   { ...base, duration_min: -1 },
   { ...base, duration_min: "480" },
   { ...base, duration_min: 1.5 },
@@ -49,6 +49,11 @@ for (const bad of [
 ]) {
   assert.equal(normalizeSleepLogInput(bad, NOW).ok, false, JSON.stringify(bad)?.slice(0, 80));
 }
+
+// 少一位數的舊時間補齊後接受，避免既有紀錄無法編輯
+const short = normalizeSleepLogInput({ ...base, wake_at: "7:30" }, NOW);
+assert.ok(short.ok);
+assert.equal(short.log.wake_at, "07:30");
 
 // 進行中與特殊日允許沒有時間；created_at 無效時以現在代替
 const live = normalizeSleepLogInput(

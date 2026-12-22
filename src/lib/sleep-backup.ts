@@ -1,8 +1,7 @@
 import { calcDurationMinutes, timeToMinutes } from "./sleep-parser";
-import { isValidDateYMD } from "./sleep-stats";
+import { isValidDateYMD, normalizeTimeHHMM } from "./sleep-log-validate";
 import type { SleepLog, SleepStatus } from "./types";
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUSES: SleepStatus[] = ["normal", "special", "estimated"];
 
 function toLog(value: unknown, nowIso: string): SleepLog | null {
@@ -14,9 +13,9 @@ function toLog(value: unknown, nowIso: string): SleepLog | null {
   if (!STATUSES.includes(status) || v.deleted_at) return null;
 
   const isSpecial = status === "special";
-  const sleepAt = typeof v.sleep_at === "string" ? v.sleep_at : "";
-  const wakeAt = typeof v.wake_at === "string" ? v.wake_at : "";
-  if (!isSpecial && (!TIME.test(sleepAt) || !TIME.test(wakeAt))) return null;
+  const sleepAt = normalizeTimeHHMM(v.sleep_at) ?? "";
+  const wakeAt = normalizeTimeHHMM(v.wake_at) ?? "";
+  if (!isSpecial && (!sleepAt || !wakeAt)) return null;
 
   const createdAt =
     typeof v.created_at === "string" && Number.isFinite(Date.parse(v.created_at))
