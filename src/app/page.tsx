@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   ChevronLeft,
@@ -35,15 +36,15 @@ import {
   offsetMinutesToTime,
   roundCurrentDateTimeForUser,
 } from "@/lib/sleep-stats";
+import { shiftMonth } from "@/lib/sleep-form";
+import { useToday } from "@/lib/use-today";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
 import ErrorBanner from "@/components/ErrorBanner";
 import Toast, { useToast } from "@/components/Toast";
 
-function shiftMonth(monthKey: string, delta: number): string {
-  const [y, m] = monthKey.split("-").map((n) => parseInt(n, 10));
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+function mmdd(ymd: string): string {
+  return ymd.slice(5).replace("-", "/");
 }
 
 export default function HomePage() {
@@ -52,10 +53,12 @@ export default function HomePage() {
   const [loading, setLoading] = useState(
     () => getInstantCachedLogs().length === 0
   );
+  // 至少成功讀過一次（或有本機快取）才能新增，避免不知道已有紀錄而覆寫同一天
+  const [ready, setReady] = useState(() => getInstantCachedLogs().length > 0);
   const [error, setError] = useState<string | null>(null);
-  const [monthKey, setMonthKey] = useState(() =>
-    getLocalDateString().slice(0, 7)
-  );
+  const today = useToday();
+  const currentMonthKey = today.slice(0, 7);
+  const [monthKey, setMonthKey] = useState(currentMonthKey);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -75,6 +78,7 @@ export default function HomePage() {
       const res = await loadSleepLogs(force);
       setLogs(res.logs);
       setPreviewMode(res.previewMode);
+      setReady(true);
       setError(null);
     } catch (err: any) {
       setError(err?.message || "讀取資料失敗");
@@ -90,9 +94,29 @@ export default function HomePage() {
     return () => window.removeEventListener("sleep:data_changed", handler);
   }, [refresh]);
 
+  // 跨月後從背景回來，原本停在「本月」的話就跟著換到新的本月
+  const lastMonthRef = useRef(currentMonthKey);
+  useEffect(() => {
+    const previous = lastMonthRef.current;
+    if (previous === currentMonthKey) return;
+    lastMonthRef.current = currentMonthKey;
+    setMonthKey((m) => (m === previous ? currentMonthKey : m));
+  }, [currentMonthKey]);
+
+  // 睡眠進行中時每分鐘更新「已睡」時間（純本機計時，不連網）
+  const [, setTick] = useState(0);
+  const hasInProgress = logs.some(
+    (l) => !l.deleted_at && l.status === "in_progress"
+  );
+  useEffect(() => {
+    if (!hasInProgress) return;
+    const timer = window.setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, [hasInProgress]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (showForm) return;
+      if (showForm || e.altKey || e.ctrlKey || e.metaKey) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -115,6 +139,9 @@ export default function HomePage() {
     (l) => !l.deleted_at && l.month_key === monthKey && l.status !== "in_progress"
   );
   const monthStats = computeSleepStats(monthLogs);
+  const inProgressElapsed = inProgressLog
+    ? getInProgressElapsedMinutes(inProgressLog)
+    : 0;
 
   function openNewForm() {
     setEditingLog(null);
@@ -188,18 +215,25 @@ export default function HomePage() {
       });
       return;
     }
+    const wakeTime = roundCurrentDateTimeForUser(now, getAuthHint()?.user).time;
+    const sleepAt = liveLog.sleep_at || "01:00";
+    const dur = calcDurationMinutes(sleepAt, wakeTime);
+    // 剛按就起床（0 分鐘），或入睡時間被改成比現在晚（會算成將近 24 小時）→ 先確認再存
+    if (dur === 0 || dur > LONG_IN_PROGRESS_MINUTES) {
+      openEditForm(liveLog, {
+        startAsCompleted: true,
+        notice:
+          dur === 0
+            ? "入睡和起床時間相同，請確認時間；若只是誤按，可關閉後選「取消紀錄」。"
+            : "入睡時間比現在還晚，請確認入睡與起床時間後再儲存。",
+      });
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
-      const today = getLocalDateString(now);
-      const wakeTime = roundCurrentDateTimeForUser(
-        now,
-        getAuthHint()?.user
-      ).time;
-      const sleepAt = liveLog.sleep_at || "01:00";
-      const sleepDate = liveLog.wake_date || today;
+      const sleepDate = liveLog.wake_date || getLocalDateString(now);
       const wakeDate = getWakeDateForSleep(sleepDate, sleepAt, wakeTime);
-      const dur = calcDurationMinutes(sleepAt, wakeTime);
       const isNap = asNap || Boolean(liveLog.is_nap);
 
       let targetId = liveLog.id;
@@ -207,7 +241,10 @@ export default function HomePage() {
       const idsToDeleteAfterSave: string[] = [];
 
       if (isNap) {
-        targetId = `sleep_${wakeDate}_nap_${Date.now()}`;
+        // 編號由開始時間決定：失敗後重按不會多出第二筆午睡
+        targetId = `sleep_${wakeDate}_nap_${
+          Date.parse(liveLog.created_at) || Date.now()
+        }`;
         if (liveLog.id !== targetId) {
           idsToDeleteAfterSave.push(liveLog.id);
         }
@@ -276,9 +313,9 @@ export default function HomePage() {
       setMonthKey(wakeDate.slice(0, 7));
       await refresh(true);
       showToast(
-        `已記錄${isNap ? "午睡" : ""} ${formatDurationShort(dur)} · ${wakeDate
-          .slice(5)
-          .replace("-", "/")} 起床`
+        `已記錄${isNap ? "午睡" : ""} ${formatDurationShort(dur)} · ${mmdd(
+          wakeDate
+        )} 起床`
       );
     } catch (err: any) {
       setError(err?.message || "完成起床紀錄失敗");
@@ -305,16 +342,22 @@ export default function HomePage() {
     }
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(log: SleepLog) {
     if (savingRef.current) return;
-    if (!confirm("確定刪除這筆睡眠紀錄？")) return;
+    const what =
+      log.status === "special"
+        ? `${mmdd(log.wake_date)} ${log.note || "特殊紀錄"}`
+        : formatSleepDateTimeRange(log) || mmdd(log.wake_date);
+    if (!confirm(`確定刪除這筆睡眠紀錄？\n${what}`)) return;
     savingRef.current = true;
     try {
-      await deleteSleepLog(id, previewMode);
+      await deleteSleepLog(log.id, previewMode);
       await refresh(true);
       showToast("已刪除");
     } catch (err: any) {
+      // 清單可能捲到很下面，錯誤橫幅在頁首看不到，所以同時用提示告知
       setError(err?.message || "刪除失敗");
+      showToast("刪除失敗，請稍後再試");
     } finally {
       savingRef.current = false;
     }
@@ -324,17 +367,16 @@ export default function HomePage() {
     const text = exportLogsToClassicText(monthLogs);
     try {
       if (!navigator.clipboard?.writeText) {
-        throw new Error("此瀏覽器不支援自動複製，請改用匯入備份頁面匯出。");
+        throw new Error("此瀏覽器不支援自動複製，請到「設定」的匯入與備份匯出。");
       }
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch (err: any) {
       setError(err?.message || "複製失敗，請確認瀏覽器剪貼簿權限");
+      showToast("複製失敗");
     }
   }
-
-  const currentMonthKey = getLocalDateString().slice(0, 7);
 
   return (
     <div className="space-y-4">
@@ -364,13 +406,21 @@ export default function HomePage() {
                     {inProgressLog.sleep_at || "--"}
                   </span>
                 </span>
+                {inProgressElapsed > 0 && (
+                  <span className="text-xs text-slate-400">
+                    已過{" "}
+                    <span className="font-mono text-slate-200">
+                      {formatDurationShort(inProgressElapsed)}
+                    </span>
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => openEditForm(inProgressLog)}
                 disabled={saving}
-                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-300 hover:text-indigo-300 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 active:scale-95"
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-300 hover:text-indigo-300 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 active:scale-95"
                 title="編輯入睡時間"
               >
                 <Edit3 className="w-3.5 h-3.5" />
@@ -379,7 +429,7 @@ export default function HomePage() {
               <button
                 onClick={() => handleCancelInProgress(inProgressLog.id)}
                 disabled={saving}
-                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-400 hover:text-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50 active:scale-95 whitespace-nowrap"
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0b101d] border border-[#232e48] text-slate-400 hover:text-rose-300 text-xs font-semibold cursor-pointer disabled:opacity-50 active:scale-95 whitespace-nowrap"
               >
                 取消紀錄
               </button>
@@ -409,7 +459,7 @@ export default function HomePage() {
         <div className="grid grid-cols-2 gap-2.5">
           <button
             onClick={handleStartSleep}
-            disabled={saving || loading}
+            disabled={saving || !ready}
             className="min-h-[48px] flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-500/20 hover:bg-indigo-500/30 disabled:opacity-50 border border-indigo-400/50 text-indigo-100 font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
           >
             <Moon className="w-4 h-4 text-indigo-200 shrink-0" />
@@ -417,7 +467,8 @@ export default function HomePage() {
           </button>
           <button
             onClick={openNewForm}
-            className="min-h-[48px] flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
+            disabled={!ready}
+            className="min-h-[48px] disabled:opacity-50 flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm transition-colors active:scale-[0.98] cursor-pointer"
           >
             <Plus className="w-4 h-4 shrink-0" />
             記一筆睡眠
@@ -449,21 +500,20 @@ export default function HomePage() {
                 </button>
               )}
             </div>
-            <div className="text-[11px] text-slate-400">
+            <div className="text-[11px] text-slate-400" aria-live="polite">
               {monthStats.totalDays} 天紀錄
               {(monthStats.count !== monthStats.totalDays ||
                 monthStats.specialCount > 0 ||
                 monthStats.estimatedCount > 0) && (
                 <span>
-                  {" "}
-                  (實測 {monthStats.count} 筆
+                  （實測 {monthStats.count}
                   {monthStats.specialCount > 0
-                    ? ` · 特殊 ${monthStats.specialCount} 筆`
+                    ? ` · 特殊 ${monthStats.specialCount}`
                     : ""}
                   {monthStats.estimatedCount > 0
-                    ? ` · 補記 ${monthStats.estimatedCount} 筆`
+                    ? ` · 補記 ${monthStats.estimatedCount}`
                     : ""}
-                  )
+                  ）
                 </span>
               )}
             </div>
@@ -515,7 +565,7 @@ export default function HomePage() {
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-semibold text-slate-400">
-            本月明細 ({monthLogs.length})
+            {monthKey === currentMonthKey ? "本月" : `${monthKey.slice(0, 4)} 年 ${Number(monthKey.slice(5))} 月`}明細 ({monthLogs.length})
           </h2>
           {monthLogs.length > 0 && (
             <button
@@ -530,7 +580,7 @@ export default function HomePage() {
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5" />
-                  <span>複製本月文字</span>
+                  <span>複製{monthKey === currentMonthKey ? "本月" : "此月"}文字</span>
                 </>
               )}
             </button>
@@ -538,12 +588,38 @@ export default function HomePage() {
         </div>
 
         {loading ? (
-          <div className="text-center py-10 text-xs text-slate-500">
+          <div className="text-center py-10 text-xs text-slate-400">
             讀取睡眠紀錄中…
+          </div>
+        ) : !ready ? (
+          <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-6 text-center text-xs text-slate-400 space-y-3">
+            <p>睡眠紀錄還沒讀取成功，資料仍在雲端。</p>
+            <button
+              onClick={() => {
+                setLoading(true);
+                refresh(true);
+              }}
+              className="min-h-[44px] px-4 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 font-semibold cursor-pointer active:scale-95"
+            >
+              重新讀取
+            </button>
           </div>
         ) : monthLogs.length === 0 ? (
           <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-6 text-center text-xs text-slate-400">
-            {monthKey} 尚無睡眠紀錄。可點擊上方「記一筆睡眠」或到「匯入備份」貼上歷史日誌。
+            {monthKey} 尚無睡眠紀錄。
+            {logs.length === 0 && (
+              <>
+                {" "}
+                可用上方「記一筆睡眠」，或到
+                <Link
+                  href="/import"
+                  className="inline-block py-1 text-indigo-300 underline underline-offset-2"
+                >
+                  匯入與備份
+                </Link>
+                貼上歷史日誌。
+              </>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -616,18 +692,18 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center shrink-0 -mr-1.5">
                     <button
                       onClick={() => openEditForm(log)}
-                      className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
-                      aria-label="編輯"
+                      className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
+                      aria-label={`編輯 ${mmdd(log.wake_date)} 紀錄`}
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => handleDelete(log.id)}
-                      className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
-                      aria-label="刪除"
+                      onClick={() => handleDelete(log)}
+                      className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
+                      aria-label={`刪除 ${mmdd(log.wake_date)} 紀錄`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

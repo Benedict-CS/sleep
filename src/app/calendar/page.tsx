@@ -9,17 +9,17 @@ import {
   saveSleepLog,
 } from "@/lib/sleep-client";
 import { formatDurationShort } from "@/lib/sleep-parser";
-import { buildEstimatedLogForDate, getLocalDateString } from "@/lib/sleep-stats";
+import {
+  buildEstimatedLogForDate,
+  formatSleepDateTimeRange,
+  getLocalDateString,
+} from "@/lib/sleep-stats";
+import { shiftMonth } from "@/lib/sleep-form";
+import { useToday } from "@/lib/use-today";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
 import ErrorBanner from "@/components/ErrorBanner";
 import Toast, { useToast } from "@/components/Toast";
-
-function shiftMonth(monthKey: string, delta: number): string {
-  const [y, m] = monthKey.split("-").map((n) => parseInt(n, 10));
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 /** 「2026-12-21」→「12/21（一）起床紀錄」，與其他頁面的日期格式一致 */
 function formatWakeHeading(ymd: string): string {
@@ -34,8 +34,12 @@ export default function CalendarPage() {
   const [previewMode, setPreviewMode] = useState(false);
   const [filling, setFilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [monthKey, setMonthKey] = useState(() => getLocalDateString().slice(0, 7));
-  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateString());
+  // 至少成功讀過一次（或有本機快取）才能新增，避免不知道已有紀錄而覆寫同一天
+  const [ready, setReady] = useState(() => getInstantCachedLogs().length > 0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const currentToday = useToday();
+  const [monthKey, setMonthKey] = useState(() => currentToday.slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState<string>(currentToday);
 
   // Quick add/edit modal state
   const [showForm, setShowForm] = useState(false);
@@ -48,8 +52,11 @@ export default function CalendarPage() {
       const res = await loadSleepLogs(force);
       setLogs(res.logs);
       setPreviewMode(res.previewMode);
+      setReady(true);
+      setLoadFailed(false);
       setError(null);
     } catch (err: any) {
+      setLoadFailed(true);
       setError(err?.message || "讀取睡眠資料失敗");
     }
   }, []);
@@ -63,6 +70,18 @@ export default function CalendarPage() {
     },
     [monthKey]
   );
+
+  // 跨日後從背景回來，原本選的是「今天」就跟著換到新的今天
+  const lastTodayRef = useRef(currentToday);
+  useEffect(() => {
+    const previous = lastTodayRef.current;
+    if (previous === currentToday) return;
+    lastTodayRef.current = currentToday;
+    if (selectedDate === previous && !showForm) {
+      setSelectedDate(currentToday);
+      setMonthKey(currentToday.slice(0, 7));
+    }
+  }, [currentToday, selectedDate, showForm]);
 
   async function handleFillSelectedDate() {
     if (actionBusyRef.current) return;
@@ -80,23 +99,30 @@ export default function CalendarPage() {
       showToast(`已補記 ${selectedDate.slice(5).replace("-", "/")}`);
     } catch (err: any) {
       setError(err?.message || "補記失敗，請稍後再試");
+      showToast("補記失敗，請稍後再試");
     } finally {
       actionBusyRef.current = false;
       setFilling(false);
     }
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(log: SleepLog) {
     if (actionBusyRef.current) return;
-    if (!confirm("確定刪除這筆睡眠紀錄？")) return;
+    const what =
+      log.status === "special"
+        ? `${log.wake_date.slice(5).replace("-", "/")} ${log.note || "特殊紀錄"}`
+        : formatSleepDateTimeRange(log) ||
+          log.wake_date.slice(5).replace("-", "/");
+    if (!confirm(`確定刪除這筆睡眠紀錄？\n${what}`)) return;
     actionBusyRef.current = true;
     setError(null);
     try {
-      await deleteSleepLog(id, previewMode);
+      await deleteSleepLog(log.id, previewMode);
       await refresh(true);
       showToast("已刪除");
     } catch (err: any) {
       setError(err?.message || "刪除失敗");
+      showToast("刪除失敗，請稍後再試");
     } finally {
       actionBusyRef.current = false;
     }
@@ -111,7 +137,7 @@ export default function CalendarPage() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (showForm) return;
+      if (showForm || e.altKey || e.ctrlKey || e.metaKey) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -150,12 +176,14 @@ export default function CalendarPage() {
   const hasNightSleep = selectedLogs.some(
     (l) => !l.is_nap && l.status !== "in_progress"
   );
-  const currentToday = getLocalDateString();
   // 只有過去的日期才提供平均補記（今天與未來日期尚未結束）
   const estimatedForSelected =
     !hasNightSleep && selectedDate < currentToday
       ? buildEstimatedLogForDate(selectedDate, logs)
       : null;
+  // 前後 7 天資料不足時會改用當月／當年平均，按鈕文字要照實顯示
+  const estimateScope =
+    /\((.+)\)/.exec(estimatedForSelected?.note || "")?.[1] ?? "";
 
   const currentMonthKey = currentToday.slice(0, 7);
 
@@ -196,7 +224,7 @@ export default function CalendarPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] text-slate-500 font-semibold">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] text-slate-400 font-semibold">
           {["日", "一", "二", "三", "四", "五", "六"].map((w) => (
             <div key={w} className="py-1">
               {w}
@@ -220,7 +248,7 @@ export default function CalendarPage() {
             const mainLog = nightLog || inProgressLog;
             const dur = mainLog?.duration_min ?? 0;
 
-            let tone = "bg-[#0b101d] border-[#232e48] text-slate-500";
+            let tone = "bg-[#0b101d] border-[#232e48] text-slate-400";
             if (mainLog) {
               if (mainLog.status === "special") {
                 tone = "bg-purple-500/20 border-purple-400/40 text-purple-200";
@@ -241,16 +269,35 @@ export default function CalendarPage() {
             }
 
             const isSelected = selectedDate === dateStr;
+            const isToday = dateStr === currentToday;
+            const summary = mainLog
+              ? mainLog.status === "special"
+                ? `特殊日 ${mainLog.note || ""}`
+                : mainLog.status === "in_progress"
+                ? "睡眠中"
+                : `${mainLog.status === "estimated" ? "補記 " : ""}${formatDurationShort(dur)}`
+              : napLogs.length > 0
+              ? "午睡"
+              : "無紀錄";
 
             return (
               <button
                 key={dateStr}
                 onClick={() => setSelectedDate(dateStr)}
+                aria-pressed={isSelected}
+                aria-current={isToday ? "date" : undefined}
+                aria-label={`${month} 月 ${day} 日${isToday ? "（今天）" : ""}，${summary}`}
                 className={`min-h-[44px] sm:min-h-[54px] rounded-xl border py-2 sm:py-2.5 px-0.5 sm:px-1.5 flex flex-col items-center justify-center transition-all cursor-pointer active:scale-95 ${tone} ${
                   isSelected ? "ring-2 ring-white/80 scale-[1.03]" : ""
                 }`}
               >
-                <span className="text-xs sm:text-sm font-mono font-bold leading-none">
+                <span
+                  className={`text-xs sm:text-sm font-mono font-bold leading-none ${
+                    isToday
+                      ? "px-1.5 py-0.5 -my-0.5 rounded-full bg-indigo-300 text-slate-950"
+                      : ""
+                  }`}
+                >
                   {day}
                 </span>
                 <span className="text-[11px] font-mono mt-1 leading-none whitespace-nowrap tracking-tighter">
@@ -288,23 +335,26 @@ export default function CalendarPage() {
           <span className="flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded bg-slate-500/70 border border-dashed border-slate-300" /> 補記
           </span>
+          <span className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-indigo-300" /> 今天
+          </span>
         </div>
       </div>
 
       {/* 選定日期明細 */}
       <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="text-xs font-mono font-bold text-indigo-300">
+          <h2 className="text-xs font-mono font-bold text-indigo-300">
             {formatWakeHeading(selectedDate)}
-          </div>
+          </h2>
           <div className="flex items-center gap-2 flex-wrap">
             {estimatedForSelected && (
               <button
                 onClick={handleFillSelectedDate}
                 disabled={filling}
-                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 disabled:opacity-50 cursor-pointer active:scale-95"
+                className="min-h-[44px] px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 disabled:opacity-50 cursor-pointer active:scale-95"
               >
-                {filling ? "補記中…" : "以 ±7 天平均補記這天"}
+                {filling ? "補記中…" : `以${estimateScope.replace("±7日", " ±7 天")}平均補記這天`}
               </button>
             )}
             <button
@@ -312,7 +362,8 @@ export default function CalendarPage() {
                 setEditingLog(null);
                 setShowForm(true);
               }}
-              className="min-h-[40px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#151d30] border border-[#232e48] text-slate-200 hover:text-indigo-200 text-xs font-semibold cursor-pointer active:scale-95"
+              disabled={!ready}
+              className="min-h-[44px] disabled:opacity-50 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#151d30] border border-[#232e48] text-slate-200 hover:text-indigo-200 text-xs font-semibold cursor-pointer active:scale-95"
             >
               <Plus className="w-3.5 h-3.5" />
               新增紀錄
@@ -321,7 +372,23 @@ export default function CalendarPage() {
         </div>
 
         {selectedLogs.length === 0 ? (
-          <div className="text-xs text-slate-400 py-1">這天沒有記錄</div>
+          <div className="text-xs text-slate-400 py-1">
+            {ready ? (
+              "這天沒有紀錄"
+            ) : loadFailed ? (
+              <button
+                onClick={() => {
+                  setLoadFailed(false);
+                  refresh(true);
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 font-semibold cursor-pointer active:scale-95"
+              >
+                重新讀取
+              </button>
+            ) : (
+              "讀取睡眠紀錄中…"
+            )}
+          </div>
         ) : (
           selectedLogs.map((l) => (
             <div
@@ -374,21 +441,21 @@ export default function CalendarPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center shrink-0 -mr-1.5">
                   <button
                     onClick={() => {
                       setEditingLog(l);
                       setShowForm(true);
                     }}
-                    className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
-                    aria-label="編輯"
+                    className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
+                    aria-label="編輯這筆紀錄"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => handleDelete(l.id)}
-                    className="min-w-[40px] min-h-[40px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
-                    aria-label="刪除"
+                    onClick={() => handleDelete(l)}
+                    className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-[#1a2238] cursor-pointer active:scale-95"
+                    aria-label="刪除這筆紀錄"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
