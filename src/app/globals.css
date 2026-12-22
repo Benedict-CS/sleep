@@ -84,18 +84,12 @@ button {
   border-radius: 3px;
 }
 
-/* ===== 節日小彩蛋（只在 html[data-season="xmas"] 時出現） ===== */
+/* ===== 節日小彩蛋（只在 html[data-season] 時出現） ===== */
 .season-xmas {
   display: none;
 }
 html[data-season="xmas"] .season-xmas {
   display: inline-block;
-}
-html[data-season="solstice"] .season-solstice {
-  display: inline-block;
-}
-.season-solstice {
-  display: none;
 }
 html[data-season] .season-default {
   display: none;
@@ -139,12 +133,6 @@ html[data-season="xmas"] header {
   background: rgba(220, 38, 38, 0.14);
   border: 1px solid rgba(248, 113, 113, 0.4);
 }
-.season-pill-solstice {
-  color: #fed7aa;
-  background: rgba(234, 88, 12, 0.14);
-  border: 1px solid rgba(251, 146, 60, 0.4);
-}
-
 /* 元旦：月亮旁一顆金色星芒，金色膠囊與淡金光 */
 .season-newyear {
   display: none;
@@ -193,25 +181,12 @@ html[data-season="lunar"] header {
   box-shadow: 0 1px 0 rgba(220, 38, 38, 0.2), 0 8px 24px -16px rgba(250, 204, 21, 0.3);
 }
 
-/* 節日時標誌間距稍放寬，讓帽子／湯圓不碰到文字 */
+/* 節日時標誌間距稍放寬，讓帽子等小圖不碰到文字 */
 html[data-season] [data-season-trigger] {
   gap: 0.85rem;
 }
 
-/* 冬至：月亮旁一小碗湯圓、淡淡暖光 */
-.season-bowl {
-  position: absolute;
-  width: 23px;
-  height: 16px;
-  bottom: -7px;
-  right: -12px;
-  pointer-events: none;
-}
-
-html[data-season="solstice"] header {
-  box-shadow: 0 1px 0 rgba(251, 146, 60, 0.2), 0 8px 24px -16px rgba(251, 207, 232, 0.35);
-}
-
+/* 冬季飄雪：只動 transform，切到背景時暫停 */
 .season-snow {
   position: fixed;
   inset: 0;
@@ -226,32 +201,21 @@ html[data-season="solstice"] header {
   border-radius: 9999px;
   background: #e2e8f0;
   box-shadow: 0 0 6px rgba(226, 232, 240, 0.6);
-  -webkit-animation-timing-function: linear;
   animation-timing-function: linear;
-  -webkit-animation-iteration-count: infinite;
   animation-iteration-count: infinite;
   will-change: transform;
 }
-
-@-webkit-keyframes season-fall-a {
-  from { -webkit-transform: translate3d(0, -12px, 0); transform: translate3d(0, -12px, 0); }
-  to { -webkit-transform: translate3d(0px, 105vh, 0); transform: translate3d(0px, 105vh, 0); }
+.season-snow-paused .season-flake {
+  animation-play-state: paused;
 }
+
 @keyframes season-fall-a {
   from { transform: translate3d(0, -12px, 0); }
   to { transform: translate3d(0px, 105vh, 0); }
 }
-@-webkit-keyframes season-fall-b {
-  from { -webkit-transform: translate3d(0, -12px, 0); transform: translate3d(0, -12px, 0); }
-  to { -webkit-transform: translate3d(18px, 105vh, 0); transform: translate3d(18px, 105vh, 0); }
-}
 @keyframes season-fall-b {
   from { transform: translate3d(0, -12px, 0); }
   to { transform: translate3d(18px, 105vh, 0); }
-}
-@-webkit-keyframes season-fall-c {
-  from { -webkit-transform: translate3d(0, -12px, 0); transform: translate3d(0, -12px, 0); }
-  to { -webkit-transform: translate3d(-18px, 105vh, 0); transform: translate3d(-18px, 105vh, 0); }
 }
 @keyframes season-fall-c {
   from { transform: translate3d(0, -12px, 0); }

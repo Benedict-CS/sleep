@@ -2,32 +2,32 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Toast, { useToast } from "@/components/Toast";
+import {
+  getSeasonForDate,
+  isWinter,
+  nextSeasonPreview,
+  SEASON_KEY_CODES,
+  shouldSnow,
+  type Season,
+  type SeasonPreview,
+} from "@/lib/season";
+import { useReducedMotion, useSnowEnabled } from "@/lib/use-snow";
 
 /**
- * 節日小彩蛋：只在節日當天（裝置當地日期）自動出現，其他日子完全不渲染。
- * - 聖誕節：12/25
- * - 冬至：依年份 12/21 或 12/22（台灣時間）
+ * 節日小彩蛋與冬季飄雪（日期一律用裝置當地日期，規則在 lib/season.ts）。
+ * - 節日主題只在當天出現：聖誕 12/25、元旦 1/1、春節初一
+ * - 飄雪在 12 至 2 月出現，與節日無關；可在設定頁關閉
  *
  * 預覽：
- * - 鍵盤依序按 1225（聖誕）或 1222（冬至）；以實體按鍵判斷，中文輸入法開著也可以
- * - 手機：2 秒內連點左上角 SLEEP 標誌 5 下，依序切換 聖誕 → 冬至 → 關閉
- * 純前端，不發任何網路請求，也不寫入任何儲存。
+ * - 鍵盤依序按 1225（聖誕）、0101（元旦）或 0206（春節）；以實體按鍵判斷，中文輸入法開著也可以
+ * - 手機：2 秒內連點左上角 SLEEP 標誌 5 下，依序切換 聖誕 → 元旦 → 春節 → 關閉
+ * 純前端，不發任何網路請求；只有下雪開關會寫入本機儲存。
  */
-
-export type Season = "xmas" | "solstice" | "newyear" | "lunar";
 
 const SEASON_LABEL: Record<Season, string> = {
   xmas: "🎄 聖誕主題預覽",
-  solstice: "🥣 冬至主題預覽",
   newyear: "🎆 元旦主題預覽",
   lunar: "🧧 春節主題預覽",
-};
-
-const KEY_CODES: Record<string, Season> = {
-  "1225": "xmas",
-  "1222": "solstice",
-  "0101": "newyear",
-  "0206": "lunar",
 };
 
 interface SeasonFact {
@@ -51,20 +51,6 @@ const SEASON_INFO: Record<
           "1843 年狄更斯的小說《聖誕頌歌》裡一直出現「Merry Christmas」，同一年第一張商業聖誕卡上也印了這句，之後就流行到全世界。",
           "不過以前有些英國人覺得 merry 聽起來太像喝酒作樂，不夠莊重，所以英國女王的聖誕致詞多半說「Happy Christmas」。其實兩種說法都對。",
           "最後，新人考核加油！睡飽的腦袋最好用，今晚好好睡，你一定可以的。",
-        ],
-      },
-    ],
-  },
-  solstice: {
-    emoji: "🥣",
-    footer: "冬至快樂，今晚是一年最長的夜，好好睡一覺。",
-    facts: [
-      {
-        title: "為什麼冬至是一年最長的夜？",
-        body: [
-          "冬至這天，太陽直射南半球最南邊的南回歸線，北半球白天最短、夜晚最長。",
-          "以台北為例，大約 06:35 日出、17:10 日落，白天只有 10.5 小時左右，夜晚將近 13.5 小時。冬至過後，白天會一天一天變長。",
-          "新人考核也一樣，撐過去，接下來就會越來越順。考核加油！",
         ],
       },
     ],
@@ -108,48 +94,6 @@ const TAP_COUNT = 5;
 const TAP_WINDOW_MS = 2000;
 const FLAKE_COUNT = 18;
 
-/** 農曆春節（初一）國曆日期，MMDD。2027、2028 已查證；其餘為農曆換算。 */
-const LUNAR_NEW_YEAR: Record<number, string> = {
-  2025: "0129",
-  2026: "0217",
-  2027: "0206",
-  2028: "0126",
-  2029: "0213",
-  2030: "0203",
-  2031: "0123",
-  2032: "0211",
-  2033: "0131",
-  2034: "0219",
-  2035: "0208",
-};
-
-/** 台灣時間的冬至日期（12 月幾號）；表外年份以 22 日為預設 */
-const SOLSTICE_DAY: Record<number, number> = {
-  2025: 21,
-  2026: 22,
-  2027: 22,
-  2028: 21,
-  2029: 21,
-  2030: 22,
-  2031: 22,
-  2032: 21,
-  2033: 21,
-  2034: 22,
-  2035: 22,
-};
-
-export function getSeasonForDate(d = new Date()): Season | null {
-  const month = d.getMonth();
-  const day = d.getDate();
-  if (month === 0 && day === 1) return "newyear";
-  const mmdd = `${String(month + 1).padStart(2, "0")}${String(day).padStart(2, "0")}`;
-  if (LUNAR_NEW_YEAR[d.getFullYear()] === mmdd) return "lunar";
-  if (month !== 11) return null;
-  if (day === 25) return "xmas";
-  if (day === (SOLSTICE_DAY[d.getFullYear()] ?? 22)) return "solstice";
-  return null;
-}
-
 /** 從鍵盤事件取得數字（看實體按鍵，避免中文輸入法吃掉數字） */
 function digitFromKey(e: KeyboardEvent): string | null {
   const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || "");
@@ -159,7 +103,11 @@ function digitFromKey(e: KeyboardEvent): string | null {
 
 export function SeasonalTheme() {
   const [todaySeason, setTodaySeason] = useState<Season | null>(null);
-  const [preview, setPreview] = useState<Season | "off" | null>(null);
+  const [preview, setPreview] = useState<SeasonPreview>(null);
+  const [winter, setWinter] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const snowEnabled = useSnowEnabled();
+  const reducedMotion = useReducedMotion();
   const [infoOpen, setInfoOpen] = useState(false);
   const [factIndex, setFactIndex] = useState(0);
   const { toast, showToast, clearToast } = useToast();
@@ -168,16 +116,22 @@ export function SeasonalTheme() {
 
   // 開啟時與切回 App 時各檢查一次日期（不輪詢）
   useEffect(() => {
-    const check = () => setTodaySeason(getSeasonForDate());
+    const check = () => {
+      const now = new Date();
+      setTodaySeason(getSeasonForDate(now));
+      setWinter(isWinter(now));
+    };
     check();
     const onVisible = () => {
-      if (document.visibilityState === "visible") check();
+      const isHidden = document.visibilityState === "hidden";
+      setHidden(isHidden);
+      if (!isHidden) check();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
-  // 預覽觸發：鍵盤 1225 / 1222，或連點 SLEEP 標誌 5 下
+  // 預覽觸發：鍵盤數字碼，或連點 SLEEP 標誌 5 下
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
@@ -192,7 +146,7 @@ export function SeasonalTheme() {
       const digit = digitFromKey(e);
       if (!digit) return;
       keyBuffer.current = (keyBuffer.current + digit).slice(-4);
-      const season = KEY_CODES[keyBuffer.current];
+      const season = SEASON_KEY_CODES[keyBuffer.current];
       if (season) {
         keyBuffer.current = "";
         setPreview((cur) => (cur === season ? "off" : season));
@@ -213,18 +167,7 @@ export function SeasonalTheme() {
         .concat(now);
       if (taps.current.length >= TAP_COUNT) {
         taps.current = [];
-        // 循環：聖誕 → 冬至 → 元旦 → 春節 → 關閉 → 聖誕
-        setPreview((cur) => {
-          const order: (Season | "off")[] = [
-            "xmas",
-            "solstice",
-            "newyear",
-            "lunar",
-            "off",
-          ];
-          const i = cur ? order.indexOf(cur) : -1;
-          return order[(i + 1) % order.length];
-        });
+        setPreview(nextSeasonPreview);
       }
     };
 
@@ -267,6 +210,13 @@ export function SeasonalTheme() {
     };
   }, [active]);
 
+  const snowing = shouldSnow({
+    winter,
+    season: active,
+    enabled: snowEnabled,
+    reducedMotion,
+  });
+
   // 固定的雪花參數（避免每次渲染跳動）
   const flakes = useMemo(
     () =>
@@ -292,8 +242,11 @@ export function SeasonalTheme() {
 
   return (
     <>
-      {(active === "xmas" || active === "solstice" || active === "newyear") && (
-        <div className="season-snow" aria-hidden="true">
+      {snowing && (
+        <div
+          className={`season-snow${hidden ? " season-snow-paused" : ""}`}
+          aria-hidden="true"
+        >
           {flakes.map((f, i) => (
             <span
               key={i}
@@ -305,7 +258,6 @@ export function SeasonalTheme() {
                 opacity: f.opacity,
                 animationDuration: `${f.duration}s`,
                 animationDelay: `${f.delay}s`,
-                WebkitAnimationName: `season-fall-${f.anim}`,
                 animationName: `season-fall-${f.anim}`,
               }}
             />

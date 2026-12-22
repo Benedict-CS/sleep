@@ -11,6 +11,7 @@ import {
   getAuthHint,
   type AuthState,
 } from "@/lib/sleep-client";
+import { SnowSetting } from "./SnowSetting";
 import {
   getSleepPreferences,
   saveSleepPreferences,
@@ -229,6 +230,8 @@ export default function SettingsPage() {
           </p>
         )}
       </form>
+
+      <SnowSetting />
 
       {auth?.authenticated && (
         <form

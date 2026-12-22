@@ -69,16 +69,6 @@ export default function RootLayout({
                     <circle cx="20" cy="5" r="2.6" fill="#f8fafc" />
                   </svg>
                   <svg
-                    className="season-solstice season-bowl"
-                    viewBox="0 0 24 18"
-                    aria-hidden="true"
-                  >
-                    <circle cx="8.5" cy="7" r="3.6" fill="#fbcfe8" />
-                    <circle cx="15.5" cy="7" r="3.6" fill="#f8fafc" />
-                    <path d="M2 9 H22 C22 14 17.5 17 12 17 C6.5 17 2 14 2 9 Z" fill="#c2410c" />
-                    <path d="M2 9 H22" stroke="#fdba74" strokeWidth="1.2" />
-                  </svg>
-                  <svg
                     className="season-lunar season-lantern"
                     viewBox="0 0 12 14"
                     aria-hidden="true"
@@ -106,13 +96,6 @@ export default function RootLayout({
                 className="season-xmas season-pill season-pill-xmas"
               >
                 聖誕快樂<span className="season-pill-hint"> · 冷知識</span>
-              </button>
-              <button
-                type="button"
-                data-season-info
-                className="season-solstice season-pill season-pill-solstice"
-              >
-                冬至快樂<span className="season-pill-hint"> · 冷知識</span>
               </button>
               <button
                 type="button"
