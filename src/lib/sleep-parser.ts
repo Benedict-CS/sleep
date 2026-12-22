@@ -72,10 +72,10 @@ export function calcDurationMinutes(sleepAt: string, wakeAt: string): number {
 }
 
 /**
- * Parse duration strings like "7hrs00mins", "6hrs35mins", "7hr5min".
+ * Parse duration strings like "7hrs00mins", "7 hrs 5 mins", "7hr5min", "7h05m".
  */
 export function parseDurationToken(token: string): number | null {
-  const m = token.trim().match(/^(\d{1,2})hrs?(\d{1,2})mins?$/i);
+  const m = token.trim().match(/^(\d{1,2})\s*h(?:rs?)?\s*(\d{1,2})\s*m(?:ins?)?$/i);
   if (!m) return null;
   const hrs = parseInt(m[1], 10);
   const mins = parseInt(m[2], 10);
@@ -122,20 +122,23 @@ export function formatTimeAMPM(hhmm: string): string {
 export function formatSleepLine(log: SleepLog): string {
   const sleepDate = getSleepDateForLine(log);
   const mmdd = sleepDate.slice(5).replace("-", "/");
+  // 一筆紀錄只能佔一行，備註內的換行改為空白，否則再匯入時後半段會遺失
+  const note = (log.note || "").replace(/\s+/g, " ").trim();
   if (log.status === "special") {
-    return `${mmdd} ${log.note || "特殊紀錄"}`.trim();
+    return `${mmdd} ${note || "特殊紀錄"}`.trim();
   }
   if (log.status === "in_progress" || !log.sleep_at || !log.wake_at) {
-    return `${mmdd} ${log.sleep_at ? formatTimeAMPM(log.sleep_at) : "--:--"} (睡眠中)${log.note ? ` ${log.note}` : ""}`;
+    return `${mmdd} ${log.sleep_at ? formatTimeAMPM(log.sleep_at) : "--:--"} (睡眠中)${note ? ` ${note}` : ""}`;
   }
   const dur =
     typeof log.duration_min === "number"
       ? log.duration_min
       : calcDurationMinutes(log.sleep_at, log.wake_at);
+  // 補記一定帶「平均補記」字樣，再匯入時才不會被當成實測而混入平均
   const baseNote =
-    log.status === "estimated"
-      ? log.note || "平均補記"
-      : log.note || "";
+    log.status === "estimated" && !/平均補記/.test(note)
+      ? `平均補記 ${note}`.trim()
+      : note;
   const hasNapTag = /(?:^|\s)\[午睡\](?=\s|$)/.test(baseNote);
   const noteParts: string[] = [];
   if (log.is_nap && !hasNapTag) noteParts.push("[午睡]");
@@ -305,7 +308,7 @@ export function parseSleepText(
 
     // Match two time tokens (separated by whitespace or arrow/dash/tilde), optional duration token, optional trailing note
     const sleepMatch = rest.match(
-      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s*(?:->|→|~|～|-)\s*|\s+)(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s+(\d{1,2}hrs?\d{1,2}mins?))?(?:\s+(.+))?$/i
+      /^(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s*(?:->|→|~|～|-)\s*|\s+)(\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?|\.m\.?)?)(?:\s+(\d{1,2}\s*h(?:rs?)?\s*\d{1,2}\s*m(?:ins?)?))?(?:\s+(.+))?$/i
     );
 
     if (sleepMatch) {
@@ -418,6 +421,14 @@ export function parseSleepText(
         if (durationMismatch) mismatches.push(item);
         continue;
       }
+    }
+
+    // 開頭是兩個時間卻解析不出來（如 25:10、08:75）屬於打錯，不當成特殊日存入
+    if (/^\d{1,2}:\d{2}\S*\s*(?:->|→|~|～|-)?\s*\d{1,2}:\d{2}/.test(rest)) {
+      const bad: ParsedSleepLine = { lineNumber, raw, kind: "comment", note: clean };
+      parsedLines.push(bad);
+      unparsed.push(bad);
+      continue;
     }
 
     const mainSeq = (mainDateCounts.get(entryDate) || 0) + 1;

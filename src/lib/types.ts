@@ -2,7 +2,7 @@ export type SleepStatus = "normal" | "special" | "estimated" | "in_progress";
 
 export interface SleepLog {
   id: string;
-  wake_date: string; // YYYY-MM-DD (睡眠開始日，沿用舊欄位名稱)
+  wake_date: string; // YYYY-MM-DD 起床日；status 為 in_progress 時暫存入睡日
   month_key: string; // YYYY-MM
   year: number;
   sleep_at: string | null; // HH:MM (24h)

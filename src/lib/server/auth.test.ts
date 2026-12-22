@@ -7,7 +7,7 @@ process.env.SLEEP_ACCOUNTS_JSON = JSON.stringify({
 process.env.AUTH_SESSION_SECRET = "test-session-signing-secret";
 
 async function run() {
-  const { signSessionToken, verifyCredentials, verifySessionToken } =
+  const { shouldRenewSession, signSessionToken, verifyCredentials, verifySessionToken } =
     await import("./auth");
 
   assert.deepEqual(await verifyCredentials("Amigo", "separate-test-password"), {
@@ -25,6 +25,12 @@ async function run() {
 
   const token = signSessionToken("Amigo");
   assert.equal(verifySessionToken(token), "Amigo");
+  // 剛簽發的不續期，超過一天才續期
+  assert.equal(shouldRenewSession(token), false);
+  assert.equal(shouldRenewSession(token, Date.now() + 25 * 3600 * 1000), true);
+  assert.equal(shouldRenewSession("garbage"), false);
+  assert.equal(verifySessionToken(`${token}x`), null);
+  assert.equal(verifySessionToken("a.b"), null);
   const [payload] = token.split(".");
   const expiration = JSON.parse(
     Buffer.from(payload, "base64url").toString("utf8")

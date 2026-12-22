@@ -3,13 +3,16 @@ import { cookies } from "next/headers";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
 
 const PASSWORD_TABLE = "sleep_account_passwords";
-/** Postgres「表不存在」錯誤碼：尚未執行 004 migration 時退回環境變數 */
-const MISSING_TABLE_CODE = "42P01";
+/** Postgres 與 PostgREST 的「表不存在」錯誤碼：尚未執行 004 migration 時退回環境變數 */
+const MISSING_TABLE_CODES = ["42P01", "PGRST205"];
 export const MIN_PASSWORD_LENGTH = 6;
+export const MAX_PASSWORD_LENGTH = 200;
 
 export const SESSION_COOKIE_NAME = "sleep_session";
 export const SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 const SESSION_TTL_MS = SESSION_MAX_AGE_SECONDS * 1000;
+/** 登入憑證簽發超過一天才續期 */
+const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 const VALID_USERNAME =
   process.env.SLEEP_USERNAME || process.env.WORKOUT_USERNAME || "Benedict";
 const VALID_PASSWORD =
@@ -84,10 +87,17 @@ async function getEffectivePassword(
     .eq("username", account.username)
     .maybeSingle();
   if (error) {
-    if (error.code === MISSING_TABLE_CODE) return account.password;
+    if (MISSING_TABLE_CODES.indexOf(error.code) !== -1) return account.password;
     throw new Error("讀取密碼設定失敗，請稍後再試");
   }
   return data?.password || account.password;
+}
+
+/** 先雜湊再比對，比對時間不隨密碼內容或長度變化 */
+function passwordsMatch(input: string, expected: string): boolean {
+  const digest = (value: string) =>
+    crypto.createHash("sha256").update(value).digest();
+  return crypto.timingSafeEqual(digest(input), digest(expected));
 }
 
 export async function verifyCredentials(
@@ -102,7 +112,7 @@ export async function verifyCredentials(
     return { valid: false, error: "帳號或密碼錯誤" };
   }
   const effective = await getEffectivePassword(account);
-  if (cleanPass !== effective) {
+  if (!passwordsMatch(cleanPass, effective)) {
     return { valid: false, error: "帳號或密碼錯誤" };
   }
   return { valid: true, user: account.username };
@@ -127,7 +137,7 @@ export async function changeAccountPassword(
   }
 
   const effective = await getEffectivePassword(account);
-  if (currentPassword.trim() !== effective) {
+  if (!passwordsMatch(currentPassword.trim(), effective)) {
     return { ok: false, error: "目前密碼不正確", status: 401 };
   }
   const next = newPassword.trim();
@@ -135,6 +145,13 @@ export async function changeAccountPassword(
     return {
       ok: false,
       error: `新密碼至少需要 ${MIN_PASSWORD_LENGTH} 個字元`,
+      status: 400,
+    };
+  }
+  if (next.length > MAX_PASSWORD_LENGTH) {
+    return {
+      ok: false,
+      error: `新密碼最多 ${MAX_PASSWORD_LENGTH} 個字元`,
       status: 400,
     };
   }
@@ -153,7 +170,7 @@ export async function changeAccountPassword(
       { onConflict: "username" }
     );
   if (error) {
-    if (error.code === MISSING_TABLE_CODE) {
+    if (MISSING_TABLE_CODES.indexOf(error.code) !== -1) {
       return {
         ok: false,
         error: "請先在 Supabase 執行 004_sleep_account_passwords.sql",
@@ -204,12 +221,25 @@ export function verifySessionToken(token: string | undefined | null): string | n
   }
 }
 
+export function shouldRenewSession(token: string, now = Date.now()): boolean {
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(token.split(".")[0], "base64url").toString("utf8")
+    );
+    return decoded.exp - now < SESSION_TTL_MS - SESSION_RENEW_AFTER_MS;
+  } catch {
+    return false;
+  }
+}
+
 export async function getAuthenticatedUser(): Promise<string | null> {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     const user = verifySessionToken(token);
-    if (!user) return null;
+    if (!user || !token) return null;
+    // 一天最多續期一次：登出時仍在途中的請求才不會又把登入 cookie 寫回來
+    if (!shouldRenewSession(token)) return user;
 
     cookieStore.set(SESSION_COOKIE_NAME, signSessionToken(user), {
       httpOnly: true,

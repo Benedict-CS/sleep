@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser, isSeedOwner } from "@/lib/server/auth";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
-import { getSeedSleepLogs } from "@/lib/sleep-seed";
+import { normalizeSleepLogInput } from "@/lib/sleep-log-validate";
 import type { SleepLog } from "@/lib/types";
 
 const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 200;
+const MAX_BULK_LOGS = 5000;
+const NO_STORE = { "Cache-Control": "no-store" };
 // Delta 同步回溯重疊秒數：避免同一毫秒寫入或時鐘誤差漏抓；客戶端以 id 合併，重複無害
 const SINCE_OVERLAP_MS = 5_000;
 const SELECT_COLUMNS =
@@ -20,22 +22,21 @@ export async function GET(req: Request) {
           configured: false,
           logs: [],
         },
-        { status: 503, headers: { "Cache-Control": "no-store" } }
+        { status: 503, headers: NO_STORE }
       );
     }
 
     const user = await getAuthenticatedUser();
     if (!user) {
-      return NextResponse.json({ error: "未登入" }, { status: 401 });
+      return NextResponse.json({ error: "未登入" }, { status: 401, headers: NO_STORE });
     }
 
     const { searchParams } = new URL(req.url);
     const rawSince = searchParams.get("since");
     const sinceMs = rawSince ? Date.parse(rawSince) : NaN;
-    const since = rawSince
-      ? Number.isFinite(sinceMs)
-        ? new Date(sinceMs - SINCE_OVERLAP_MS).toISOString()
-        : rawSince
+    // since 無法解析時改為全量讀取，讓本機快取損壞的裝置能自行恢復
+    const since = Number.isFinite(sinceMs)
+      ? new Date(sinceMs - SINCE_OVERLAP_MS).toISOString()
       : null;
     const supabase = getSupabaseAdmin();
 
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
       if (error) {
         return NextResponse.json(
           { error: `讀取 sleep_logs 失敗: ${error.message}` },
-          { status: 500, headers: { "Cache-Control": "no-store" } }
+          { status: 500, headers: NO_STORE }
         );
       }
 
@@ -79,7 +80,7 @@ export async function GET(req: Request) {
         if (countErr) {
           return NextResponse.json(
             { error: `檢查 sleep_logs 數量失敗: ${countErr.message}` },
-            { status: 500, headers: { "Cache-Control": "no-store" } }
+            { status: 500, headers: NO_STORE }
           );
         }
 
@@ -88,6 +89,7 @@ export async function GET(req: Request) {
           typeof existingTotalCount === "number" &&
           existingTotalCount === 0
         ) {
+          const { getSeedSleepLogs } = await import("@/lib/sleep-seed");
           const seedLogs = getSeedSleepLogs();
           for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
             const chunk = seedLogs
@@ -99,7 +101,7 @@ export async function GET(req: Request) {
             if (seedErr) {
               return NextResponse.json(
                 { error: `自動匯入種子資料失敗: ${seedErr.message}` },
-                { status: 500, headers: { "Cache-Control": "no-store" } }
+                { status: 500, headers: NO_STORE }
               );
             }
           }
@@ -116,12 +118,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json(
       { logs: rows, configured: true, delta: Boolean(since) },
-      { headers: { "Cache-Control": "no-store" } }
+      { headers: NO_STORE }
     );
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "讀取雲端睡眠資料失敗" },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: NO_STORE }
     );
   }
 }
@@ -130,40 +132,36 @@ export async function POST(req: Request) {
   try {
     const user = await getAuthenticatedUser();
     if (!user) {
-      return NextResponse.json({ error: "未登入" }, { status: 401 });
+      return NextResponse.json({ error: "未登入" }, { status: 401, headers: NO_STORE });
     }
 
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
         { error: "尚未設定 SUPABASE_URL 或 SUPABASE_SECRET_KEY" },
-        { status: 503, headers: { "Cache-Control": "no-store" } }
+        { status: 503, headers: NO_STORE }
       );
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "請求格式錯誤" },
+        { status: 400, headers: NO_STORE }
+      );
+    }
     const action = body?.action as string;
     const supabase = getSupabaseAdmin();
     const now = new Date().toISOString();
 
     if (action === "upsert") {
-      const log = body?.log as SleepLog | undefined;
-      if (
-        !log ||
-        typeof log.id !== "string" ||
-        !log.id ||
-        typeof log.wake_date !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(log.wake_date)
-      ) {
-        return NextResponse.json({ error: "無效的睡眠紀錄資料" }, { status: 400 });
+      const result = normalizeSleepLogInput(body?.log, now);
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error },
+          { status: 400, headers: NO_STORE }
+        );
       }
-      const payload = {
-        ...log,
-        user_id: user,
-        month_key: log.wake_date.slice(0, 7),
-        year: parseInt(log.wake_date.slice(0, 4), 10),
-        updated_at: now,
-        deleted_at: null,
-      };
+      const payload = { ...result.log, user_id: user };
       const { error } = await supabase
         .from("sleep_logs")
         .upsert(payload, { onConflict: "user_id,id" });
@@ -171,14 +169,14 @@ export async function POST(req: Request) {
       if (error) {
         return NextResponse.json(
           { error: `儲存失敗: ${error.message}` },
-          { status: 500 }
+          { status: 500, headers: NO_STORE }
         );
       }
       return NextResponse.json({ success: true, log: payload });
     }
 
     if (action === "bulk_upsert") {
-      const logs = Array.isArray(body?.logs) ? (body.logs as SleepLog[]) : [];
+      const logs = Array.isArray(body?.logs) ? (body.logs as unknown[]) : [];
       if (logs.length === 0) {
         return NextResponse.json({
           success: true,
@@ -188,32 +186,36 @@ export async function POST(req: Request) {
         });
       }
 
-      for (const l of logs) {
-        if (
-          !l?.id ||
-          typeof l.id !== "string" ||
-          typeof l?.wake_date !== "string" ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(l.wake_date)
-        ) {
+      if (logs.length > MAX_BULK_LOGS) {
+        return NextResponse.json(
+          { error: `一次最多匯入 ${MAX_BULK_LOGS} 筆，請分批匯入` },
+          { status: 413, headers: NO_STORE }
+        );
+      }
+
+      const rows: (SleepLog & { user_id: string })[] = [];
+      for (let i = 0; i < logs.length; i++) {
+        const result = normalizeSleepLogInput(logs[i], now);
+        if (!result.ok) {
           return NextResponse.json(
-            { error: "包含無效的睡眠紀錄資料 (缺少 id 或 wake_date 格式錯誤)" },
-            { status: 400 }
+            { error: `第 ${i + 1} 筆資料有誤：${result.error}` },
+            { status: 400, headers: NO_STORE }
           );
         }
+        rows.push({
+          ...result.log,
+          // 同一批每列欄位需一致，否則 PostgREST 會以 null 補齊
+          reported_duration_min: result.log.reported_duration_min ?? null,
+          raw_text: result.log.raw_text ?? null,
+          user_id: user,
+        });
       }
 
       // 只新增：已存在的 id（含 App 內編輯過或已刪除的紀錄）一律略過，
       // 不覆蓋內容、也不會把 deleted_at 改回 null 讓刪除的紀錄復活。
       const insertedIds: string[] = [];
       for (let i = 0; i < logs.length; i += CHUNK_SIZE) {
-        const chunk = logs.slice(i, i + CHUNK_SIZE).map((l) => ({
-          ...l,
-          user_id: user,
-          month_key: l.wake_date.slice(0, 7),
-          year: parseInt(l.wake_date.slice(0, 4), 10),
-          updated_at: now,
-          deleted_at: null,
-        }));
+        const chunk = rows.slice(i, i + CHUNK_SIZE);
         const { data, error } = await supabase
           .from("sleep_logs")
           .upsert(chunk, { onConflict: "user_id,id", ignoreDuplicates: true })
@@ -226,7 +228,7 @@ export async function POST(req: Request) {
         if (error) {
           return NextResponse.json(
             { error: `批次匯入失敗 (第 ${i + 1} 筆起): ${error.message}` },
-            { status: 500 }
+            { status: 500, headers: NO_STORE }
           );
         }
       }
@@ -242,7 +244,7 @@ export async function POST(req: Request) {
     if (action === "delete") {
       const id = typeof body?.id === "string" ? body.id : "";
       if (!id) {
-        return NextResponse.json({ error: "缺少紀錄 ID" }, { status: 400 });
+        return NextResponse.json({ error: "缺少紀錄 ID" }, { status: 400, headers: NO_STORE });
       }
       const { error } = await supabase
         .from("sleep_logs")
@@ -253,17 +255,17 @@ export async function POST(req: Request) {
       if (error) {
         return NextResponse.json(
           { error: `刪除失敗: ${error.message}` },
-          { status: 500 }
+          { status: 500, headers: NO_STORE }
         );
       }
       return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({ error: "不支援的操作類型" }, { status: 400 });
+    return NextResponse.json({ error: "不支援的操作類型" }, { status: 400, headers: NO_STORE });
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "寫入雲端睡眠資料失敗" },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
+      { status: 500, headers: NO_STORE }
     );
   }
 }

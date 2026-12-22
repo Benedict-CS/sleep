@@ -3,6 +3,13 @@ import {
   changeAccountPassword,
   getAuthenticatedUser,
 } from "@/lib/server/auth";
+import {
+  clearFailures,
+  getThrottleKey,
+  getThrottleWaitSeconds,
+  recordFailure,
+  throttleMessage,
+} from "@/lib/server/throttle";
 
 export async function POST(req: Request) {
   const user = await getAuthenticatedUser();
@@ -10,6 +17,18 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { success: false, error: "請先登入" },
       { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const throttleKey = getThrottleKey(req, `password:${user.toLowerCase()}`);
+  const waitSeconds = getThrottleWaitSeconds(throttleKey);
+  if (waitSeconds > 0) {
+    return NextResponse.json(
+      { success: false, error: throttleMessage(waitSeconds) },
+      {
+        status: 429,
+        headers: { "Cache-Control": "no-store", "Retry-After": String(waitSeconds) },
+      }
     );
   }
 
@@ -29,11 +48,13 @@ export async function POST(req: Request) {
   try {
     const result = await changeAccountPassword(user, currentPassword, newPassword);
     if (!result.ok) {
+      if (result.status === 401) recordFailure(throttleKey);
       return NextResponse.json(
         { success: false, error: result.error },
         { status: result.status, headers: { "Cache-Control": "no-store" } }
       );
     }
+    clearFailures(throttleKey);
     return NextResponse.json(
       { success: true },
       { headers: { "Cache-Control": "no-store" } }
