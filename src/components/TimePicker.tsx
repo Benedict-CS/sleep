@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Minus, Plus } from "lucide-react";
 
 export interface TimePickerProps {
@@ -36,6 +36,70 @@ function getPeriodLabel(hour: number): string {
   return "晚上";
 }
 
+const HOLD_DELAY_MS = 450;
+const HOLD_REPEAT_MS = 110;
+
+/** ± 按鈕：點一下調一格，按住會連續調整。 */
+function StepButton({
+  label,
+  text,
+  icon: Icon,
+  onStep,
+}: {
+  label: string;
+  text: string;
+  icon: typeof Plus;
+  onStep: () => void;
+}) {
+  const onStepRef = useRef(onStep);
+  const timerRef = useRef<number | undefined>(undefined);
+  const heldRef = useRef(false);
+
+  useEffect(() => {
+    onStepRef.current = onStep;
+  });
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const stop = () => window.clearTimeout(timerRef.current);
+  const start = (e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    stop();
+    heldRef.current = false;
+    const repeat = () => {
+      heldRef.current = true;
+      onStepRef.current();
+      timerRef.current = window.setTimeout(repeat, HOLD_REPEAT_MS);
+    };
+    timerRef.current = window.setTimeout(repeat, HOLD_DELAY_MS);
+  };
+
+  return (
+    <button
+      type="button"
+      onPointerDown={start}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={() => {
+        // 長按已經連續調整過，放開時的 click 不再多加一格
+        if (heldRef.current) {
+          heldRef.current = false;
+          return;
+        }
+        onStep();
+      }}
+      title={label}
+      aria-label={label}
+      style={{ WebkitTouchCallout: "none" }}
+      className="min-h-[44px] min-w-[52px] px-3 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer select-none active:scale-95"
+    >
+      <Icon className="w-3.5 h-3.5" />
+      <span>{text}</span>
+    </button>
+  );
+}
+
 export default function TimePicker({
   label,
   value,
@@ -61,12 +125,22 @@ export default function TimePicker({
   const hourJustFocusedRef = useRef(false);
   const minJustFocusedRef = useRef(false);
 
-  useEffect(() => {
-    if (!hourFocused) setHourDraft(hourStr);
+  // iOS 點按鈕不會讓輸入框失焦：±5／帶入現在改了時間時，輸入中的草稿也要跟上，
+  // 否則失焦時會把舊草稿寫回去。使用者自己打字（草稿與數值相同）則保留原樣。
+  useLayoutEffect(() => {
+    setHourDraft((prev) =>
+      hourFocused && prev !== "" && Number(prev) === Number(hourStr)
+        ? prev
+        : hourStr
+    );
   }, [hourStr, hourFocused]);
 
-  useEffect(() => {
-    if (!minFocused) setMinDraft(minStr);
+  useLayoutEffect(() => {
+    setMinDraft((prev) =>
+      minFocused && prev !== "" && Number(prev) === Number(minStr)
+        ? prev
+        : minStr
+    );
   }, [minStr, minFocused]);
 
   const focusRing =
@@ -103,10 +177,10 @@ export default function TimePicker({
   };
 
   return (
-    <div>
+    <div role="group" aria-label={label}>
       <div className="flex items-center justify-between mb-1.5 gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <label className="text-xs text-slate-400">{label}</label>
+          <span className="text-xs text-slate-400">{label}</span>
           <span className="px-1.5 py-0.5 rounded bg-slate-800/80 text-[11px] text-slate-300 font-medium">
             {getPeriodLabel(hour)}
           </span>
@@ -120,7 +194,8 @@ export default function TimePicker({
           <button
             type="button"
             onClick={onQuickAction}
-            className={`px-2.5 py-1 rounded-lg bg-[#151d30] border border-[#232e48] min-h-[40px] text-xs font-semibold cursor-pointer active:scale-95 ${actionColor}`}
+            aria-label={`${label}${quickActionLabel}`}
+            className={`px-3 py-1 rounded-lg bg-[#151d30] border border-[#232e48] min-h-[44px] text-xs font-semibold cursor-pointer active:scale-95 ${actionColor}`}
           >
             {quickActionLabel}
           </button>
@@ -128,16 +203,12 @@ export default function TimePicker({
       </div>
 
       <div className={`flex items-center gap-1.5 rounded-xl border p-1.5 ${containerBorder}`}>
-        <button
-          type="button"
-          onClick={() => onChange(formatHHMM(totalMin - stepMinutes))}
-          title={`減少 ${stepMinutes} 分鐘`}
-          aria-label={`減少 ${stepMinutes} 分鐘`}
-          className="min-h-[44px] min-w-[52px] px-3 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer active:scale-95"
-        >
-          <Minus className="w-3.5 h-3.5" />
-          <span>{stepMinutes}</span>
-        </button>
+        <StepButton
+          label={`${label}減少 ${stepMinutes} 分鐘`}
+          text={String(stepMinutes)}
+          icon={Minus}
+          onStep={() => onChange(formatHHMM(totalMin - stepMinutes))}
+        />
 
         <div className="flex-1 flex items-center justify-center gap-1 min-w-0">
           <div className="relative flex-1 min-w-0">
@@ -159,6 +230,8 @@ export default function TimePicker({
                   el.setSelectionRange(0, el.value.length);
                 } catch {}
                 requestAnimationFrame(() => {
+                  // 已經開始打字就不再重新全選，否則快速輸入會被蓋掉
+                  if (el.value !== hourStr) return;
                   el.select();
                   try {
                     el.setSelectionRange(0, el.value.length);
@@ -182,12 +255,6 @@ export default function TimePicker({
                   setHourDraft(padded);
                   setHourFocused(false);
                   minRef.current?.focus();
-                  requestAnimationFrame(() => {
-                    minRef.current?.select();
-                    try {
-                      minRef.current?.setSelectionRange(0, 2);
-                    } catch {}
-                  });
                 } else {
                   setHourDraft(digits);
                   commitHour(digits);
@@ -228,7 +295,7 @@ export default function TimePicker({
               }}
               className={`w-full min-h-[44px] rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2.5 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
             />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-500">
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
               時
             </span>
           </div>
@@ -256,6 +323,8 @@ export default function TimePicker({
                   el.setSelectionRange(0, el.value.length);
                 } catch {}
                 requestAnimationFrame(() => {
+                  // 已經開始打字就不再重新全選，否則快速輸入會被蓋掉
+                  if (el.value !== minStr) return;
                   el.select();
                   try {
                     el.setSelectionRange(0, el.value.length);
@@ -312,22 +381,18 @@ export default function TimePicker({
               }}
               className={`w-full min-h-[44px] rounded-lg bg-[#101626] border border-[#232e48] pl-2 pr-5 py-2.5 text-center text-base font-mono font-bold text-slate-100 focus:outline-none ${focusRing}`}
             />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-500">
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
               分
             </span>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onChange(formatHHMM(totalMin + stepMinutes))}
-          title={`增加 ${stepMinutes} 分鐘`}
-          aria-label={`增加 ${stepMinutes} 分鐘`}
-          className="min-h-[44px] min-w-[52px] px-3 py-2 rounded-lg bg-[#111827] hover:bg-[#1a2438] text-slate-300 text-xs font-mono font-bold flex items-center justify-center gap-0.5 shrink-0 cursor-pointer active:scale-95"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{stepMinutes}</span>
-        </button>
+        <StepButton
+          label={`${label}增加 ${stepMinutes} 分鐘`}
+          text={String(stepMinutes)}
+          icon={Plus}
+          onStep={() => onChange(formatHHMM(totalMin + stepMinutes))}
+        />
       </div>
     </div>
   );
