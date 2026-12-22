@@ -6,6 +6,13 @@ import {
   signSessionToken,
   verifyCredentials,
 } from "@/lib/server/auth";
+import {
+  clearFailures,
+  getThrottleKey,
+  getThrottleWaitSeconds,
+  recordFailure,
+  throttleMessage,
+} from "@/lib/server/throttle";
 
 export async function POST(req: Request) {
   try {
@@ -19,17 +26,37 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
+    const throttleKey = getThrottleKey(req, "login");
+    const waitSeconds = getThrottleWaitSeconds(throttleKey);
+    if (waitSeconds > 0) {
+      return NextResponse.json(
+        { success: false, error: throttleMessage(waitSeconds) },
+        {
+          status: 429,
+          headers: { "Cache-Control": "no-store", "Retry-After": String(waitSeconds) },
+        }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { success: false, error: "請求格式錯誤" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     const username = typeof body?.username === "string" ? body.username : "";
     const password = typeof body?.password === "string" ? body.password : "";
     const check = await verifyCredentials(username, password);
     if (!check.valid) {
+      recordFailure(throttleKey);
       return NextResponse.json(
         { success: false, error: check.error || "帳號或密碼錯誤" },
         { status: 401, headers: { "Cache-Control": "no-store" } }
       );
     }
 
+    clearFailures(throttleKey);
     const user = check.user;
     const token = signSessionToken(user);
     const res = NextResponse.json(

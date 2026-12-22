@@ -365,6 +365,61 @@ assert.equal(
   2
 );
 
+// 打錯的時間不可默默存成特殊日；以時間開頭的一般說明仍是特殊日
+const typos = parseSleepText(
+  `2026
+05/01 25:10 08:00
+05/02 01:75a.m. 08:00a.m. 7hrs00mins
+05/03 23:00 飛機起飛`,
+  2026
+);
+assert.equal(typos.unparsed.length, 2);
+assert.deepEqual(typos.logs.map((l) => l.status), ["special"]);
+assert.equal(typos.specials[0].note, "23:00 飛機起飛");
+
+// 時長的其他寫法不混進備註
+const looseDurations = parseSleepText(
+  `2026
+05/01 01:00 08:00 7 hrs 00 mins 好睡
+05/02 01:00 08:05 7h05m`,
+  2026
+).logs;
+assert.deepEqual(looseDurations.map((l) => l.reported_duration_min), [420, 425]);
+assert.deepEqual(looseDurations.map((l) => l.note), ["好睡", null]);
+
+// 補記改過備註、備註含換行時，匯出再匯入仍維持原類型與完整內容
+const tricky: SleepLog[] = [
+  { ...appLogs[0], id: "est", wake_date: "2026-12-17", status: "estimated", note: "忘了記" },
+  { ...appLogs[0], id: "multi", wake_date: "2026-12-18", note: "第一行\n第二行" },
+  { ...appLogs[0], id: "newyear", wake_date: "2027-01-01" },
+];
+const trickyBack = parseSleepText(exportLogsToClassicText(tricky), 2026);
+assert.equal(trickyBack.logs.length, 3);
+assert.equal(trickyBack.comments.length, 0);
+assert.equal(trickyBack.logs[0].status, "estimated");
+assert.equal(trickyBack.logs[0].note, "平均補記 忘了記");
+assert.equal(trickyBack.logs[1].note, "第一行 第二行");
+assert.equal(trickyBack.logs[2].wake_date, "2027-01-01");
+assert.equal(planSleepImport(trickyBack.logs, tricky).toInsert.length, 0);
+
+// JSON 備份可貼回還原，id 與內容不變；進行中、已刪除與壞資料不匯入
+const backupLogs = [...appLogs, ...tricky];
+const restored = parseSleepText(
+  JSON.stringify([
+    ...backupLogs,
+    { ...appLogs[0], id: "live", status: "in_progress", wake_at: null },
+    { ...appLogs[0], id: "gone", deleted_at: "2026-12-20T00:00:00Z" },
+    { ...appLogs[0], id: "bad", wake_date: "2026-02-30" },
+  ]),
+  2026
+);
+assert.deepEqual(restored.logs.map((l) => l.id), backupLogs.map((l) => l.id));
+assert.equal(restored.logs[3].note, "第一行\n第二行");
+assert.equal(restored.unparsed.length, 1);
+assert.equal(planSleepImport(restored.logs, backupLogs).toInsert.length, 0);
+assert.equal(planSleepImport(restored.logs, []).toInsert.length, backupLogs.length);
+assert.equal(parseSleepText("[午睡]").comments.length, 1);
+
 console.log(
   `sleep-parser.test.ts: ALL PASSED (2026=${full2026.logs.length}, 2024-2026 total=${fullAll.logs.length})`
 );

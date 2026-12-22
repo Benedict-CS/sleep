@@ -17,6 +17,19 @@ export interface AuthState {
   supabaseConfigured: boolean;
 }
 
+/** 網路半斷線時 fetch 可能一直不回應，逾時後讓畫面能提示並重試 */
+const REQUEST_TIMEOUT_MS = 25_000;
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let cachedLogs: SleepLog[] | null = null;
 let cachedMaxUpdatedAt: string | null = null;
 let cachedAt = 0;
@@ -141,7 +154,7 @@ export function setAuthHint(auth: AuthState) {
 export async function fetchAuthState(): Promise<AuthState> {
   let res: Response;
   try {
-    res = await fetch("/api/auth/me", {
+    res = await fetchWithTimeout("/api/auth/me", {
       method: "GET",
       credentials: "include",
       cache: "no-store",
@@ -305,7 +318,7 @@ export async function loadSleepLogs(
 
     let res: Response;
     try {
-      res = await fetch(`/api/sleep${qs}`, {
+      res = await fetchWithTimeout(`/api/sleep${qs}`, {
         method: "GET",
         credentials: "include",
         cache: "no-store",
@@ -329,16 +342,19 @@ export async function loadSleepLogs(
       return { logs: sortActiveLogs(cachedLogs ?? []), previewMode: false };
     }
 
-    if (res.status === 503) {
-      const logs = sortActiveLogs(await getPreviewLogs());
-      return { logs, previewMode: true };
-    }
-
     if (res.status === 401) {
       notifyAuthExpired();
     }
 
     const data = await res.json().catch(() => ({}));
+
+    // 只有伺服器明確回報「尚未設定資料庫」才進預覽模式；
+    // 平台暫時性的 503 若也切換，會顯示不是自己的內建紀錄，且之後的儲存只留在本機
+    if (res.status === 503 && data?.configured === false) {
+      const logs = sortActiveLogs(await getPreviewLogs());
+      return { logs, previewMode: true };
+    }
+
     if (!res.ok) {
       throw new Error(data?.error || `讀取失敗 (HTTP ${res.status})`);
     }
@@ -382,11 +398,13 @@ export async function loadSleepLogs(
   inFlightLoad = task;
   inFlightEpoch = startEpoch;
   const currentTask = task;
-  currentTask.finally(() => {
+  const clearInFlight = () => {
     if (inFlightLoad === currentTask) {
       inFlightLoad = null;
     }
-  });
+  };
+  // 兩個分支都處理，讀取失敗時才不會多出一個未處理的 rejection
+  currentTask.then(clearInFlight, clearInFlight);
 
   return currentTask;
 }
@@ -411,7 +429,7 @@ export async function saveSleepLog(
 
   let res: Response;
   try {
-    res = await fetch("/api/sleep", {
+    res = await fetchWithTimeout("/api/sleep", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -466,7 +484,7 @@ export async function bulkImportSleepLogs(
 
   let res: Response;
   try {
-    res = await fetch("/api/sleep", {
+    res = await fetchWithTimeout("/api/sleep", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -480,6 +498,8 @@ export async function bulkImportSleepLogs(
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // 大量匯入分批寫入，失敗前的批次可能已存進雲端
+    cachedAt = 0;
     throw new Error(data?.error || `批次匯入失敗 (HTTP ${res.status})`);
   }
 
@@ -517,7 +537,7 @@ export async function deleteSleepLog(
 
   let res: Response;
   try {
-    res = await fetch("/api/sleep", {
+    res = await fetchWithTimeout("/api/sleep", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
