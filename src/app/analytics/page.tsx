@@ -19,6 +19,9 @@ import ErrorBanner from "@/components/ErrorBanner";
 
 export default function AnalyticsPage() {
   const [logs, setLogs] = useState<SleepLog[]>(() => getInstantCachedLogs());
+  const [loading, setLoading] = useState(
+    () => getInstantCachedLogs().length === 0
+  );
   const [error, setError] = useState<string | null>(null);
   const [selectedYear, setSelectedYear] = useState<string>(() =>
     String(new Date().getFullYear())
@@ -31,6 +34,8 @@ export default function AnalyticsPage() {
       setError(null);
     } catch (err: any) {
       setError(err?.message || "讀取睡眠資料失敗");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -68,6 +73,21 @@ export default function AnalyticsPage() {
       ? yearRows
       : groupStatsByMonth(logs, parseInt(effectiveSelectedYear, 10));
 
+  if (years.length === 0) {
+    return (
+      <div className="space-y-4">
+        {error && <ErrorBanner message={error} onClose={() => setError(null)} />}
+        <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-6 text-center text-xs text-slate-400">
+          {loading
+            ? "讀取睡眠紀錄中…"
+            : error
+            ? "睡眠紀錄還沒讀取成功，請稍後再試。"
+            : "還沒有睡眠紀錄，記下第一筆後就會出現分析圖表。"}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {error && <ErrorBanner message={error} onClose={() => setError(null)} />}
@@ -75,7 +95,8 @@ export default function AnalyticsPage() {
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
           onClick={() => setSelectedYear("all")}
-          className={`min-h-[40px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border cursor-pointer active:scale-95 ${
+          aria-pressed={effectiveSelectedYear === "all"}
+          className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border cursor-pointer active:scale-95 ${
             effectiveSelectedYear === "all"
               ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
               : "bg-[#101626] border-[#232e48] text-slate-400"
@@ -87,7 +108,8 @@ export default function AnalyticsPage() {
           <button
             key={y}
             onClick={() => setSelectedYear(String(y))}
-            className={`min-h-[40px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer active:scale-95 ${
+            aria-pressed={effectiveSelectedYear === String(y)}
+            className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 border font-mono cursor-pointer active:scale-95 ${
               effectiveSelectedYear === String(y)
                 ? "bg-indigo-500/20 border-indigo-400 text-indigo-200"
                 : "bg-[#101626] border-[#232e48] text-slate-400"
@@ -155,7 +177,7 @@ export default function AnalyticsPage() {
             入睡–起床作息帶狀圖（近 45 筆）
           </h2>
           <p className="text-[11px] text-slate-400">
-            點擊任意長條可查看當天入睡與起床時間；虛線為午夜 00:00
+            點選或左右滑動查看每天的入睡與起床；虛線為午夜 00:00
           </p>
         </div>
         <SleepWindowSvgChart logs={scopedLogs} />
@@ -168,7 +190,7 @@ export default function AnalyticsPage() {
             每日睡眠時長趨勢（近 60 筆）
           </h2>
           <p className="text-[11px] text-slate-400">
-            點擊任意資料點可查看明細；青綠虛線為 7 小時目標線
+            點選或左右滑動查看明細；青綠虛線為 7 小時，淡虛線代表中間有缺日
           </p>
         </div>
         <SleepDurationSvgChart logs={scopedLogs} />
@@ -183,7 +205,7 @@ export default function AnalyticsPage() {
               : `${effectiveSelectedYear} 各月平均時長`}
           </h2>
           <p className="text-[11px] text-slate-400">
-            點擊任意長條可查看該時段平均入睡、起床與達標率
+            點選長條查看平均入睡、起床與達標率
           </p>
         </div>
         <PeriodAvgBarSvgChart rows={monthRows} />
@@ -192,18 +214,23 @@ export default function AnalyticsPage() {
       {/* 4. 歷年對比數據表 */}
       {yearRows.length > 0 && (
         <div className="bg-[#101626] border border-[#232e48] rounded-2xl p-4 space-y-2.5">
-          <h2 className="text-sm font-bold text-slate-100">歷年作息總表</h2>
+          <div>
+            <h2 className="text-sm font-bold text-slate-100">歷年作息總表</h2>
+            <p className="text-[11px] text-slate-400">
+              入睡、起床、時長皆為實測夜眠的平均
+            </p>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left whitespace-nowrap">
               <thead>
                 <tr className="text-slate-400 border-b border-[#232e48]">
-                  <th className="py-2 pr-3">年份</th>
-                  <th className="py-2 px-2.5">總天數</th>
-                  <th className="py-2 px-2.5">實測筆數</th>
-                  <th className="py-2 px-2.5">平均入睡</th>
-                  <th className="py-2 px-2.5">平均起床</th>
-                  <th className="py-2 px-2.5">平均時長</th>
-                  <th className="py-2 pl-2.5 text-right">≥7h</th>
+                  <th className="py-2 pr-1.5 sm:pr-3">年份</th>
+                  <th className="py-2 px-1.5 sm:px-2.5">天數</th>
+                  <th className="py-2 px-1.5 sm:px-2.5">實測</th>
+                  <th className="py-2 px-1.5 sm:px-2.5">入睡</th>
+                  <th className="py-2 px-1.5 sm:px-2.5">起床</th>
+                  <th className="py-2 px-1.5 sm:px-2.5">時長</th>
+                  <th className="py-2 pl-1.5 sm:pl-2.5 text-right">≥7h</th>
                 </tr>
               </thead>
               <tbody>
@@ -212,29 +239,29 @@ export default function AnalyticsPage() {
                     key={row.key}
                     className="border-b border-[#232e48]/50 font-mono"
                   >
-                    <td className="py-2.5 pr-3 font-bold text-indigo-300">
+                    <td className="py-2.5 pr-1.5 sm:pr-3 font-bold text-indigo-300">
                       {row.key}
                     </td>
-                    <td className="py-2.5 px-2.5 text-slate-100 font-bold">
+                    <td className="py-2.5 px-1.5 sm:px-2.5 text-slate-100 font-bold">
                       {row.stats.totalDays}
                     </td>
-                    <td className="py-2.5 px-2.5 text-slate-400">{row.stats.count}</td>
-                    <td className="py-2.5 px-2.5 text-slate-300">
+                    <td className="py-2.5 px-1.5 sm:px-2.5 text-slate-400">{row.stats.count}</td>
+                    <td className="py-2.5 px-1.5 sm:px-2.5 text-slate-300">
                       {row.stats.count > 0
                         ? offsetMinutesToTime(row.stats.avgSleepOffsetMin)
                         : "—"}
                     </td>
-                    <td className="py-2.5 px-2.5 text-slate-300">
+                    <td className="py-2.5 px-1.5 sm:px-2.5 text-slate-300">
                       {row.stats.count > 0
                         ? offsetMinutesToTime(row.stats.avgWakeMin)
                         : "—"}
                     </td>
-                    <td className="py-2.5 px-2.5 text-teal-300">
+                    <td className="py-2.5 px-1.5 sm:px-2.5 text-teal-300">
                       {row.stats.count > 0
                         ? formatDurationShort(row.stats.avgDurationMin)
                         : "—"}
                     </td>
-                    <td className="py-2.5 pl-2.5 text-right text-slate-200">
+                    <td className="py-2.5 pl-1.5 sm:pl-2.5 text-right text-slate-200">
                       {row.stats.count > 0 ? `${row.stats.goalMetPct}%` : "—"}
                     </td>
                   </tr>

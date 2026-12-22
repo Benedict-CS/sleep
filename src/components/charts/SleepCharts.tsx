@@ -1,11 +1,20 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import {
   calcDurationMinutes,
   formatDurationShort,
   timeToMinutes,
 } from "@/lib/sleep-parser";
+import { daysBetweenYMD } from "@/lib/sleep-form";
 import { offsetMinutesToTime, type PeriodStatsRow } from "@/lib/sleep-stats";
 import type { SleepLog } from "@/lib/types";
 
@@ -14,6 +23,81 @@ const useIsomorphicLayoutEffect =
 
 /** 圖表文字的實際像素大小（viewBox 與容器同寬，因此 1 單位 = 1px） */
 const AXIS_FONT = 11;
+const AXIS_COLOR = "#94a3b8";
+
+const SVG_CLASS =
+  "w-full h-auto select-none overflow-visible cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60";
+/** 橫向滑動用來選資料，直向仍可捲動頁面 */
+const SVG_STYLE: CSSProperties = { touchAction: "pan-y" };
+
+/**
+ * 圖表選取：點一下或左右滑動選最接近的資料，鍵盤用方向鍵。
+ * 45 根長條在手機上每根只有約 6px，光靠點很難選準。
+ */
+function getScrubProps({
+  count,
+  selectedIndex,
+  indexForX,
+  onSelect,
+  width,
+  valueText,
+}: {
+  count: number;
+  selectedIndex: number;
+  indexForX: (x: number) => number;
+  onSelect: (index: number) => void;
+  width: number;
+  valueText: string;
+}) {
+  const clamp = (i: number) => Math.max(0, Math.min(count - 1, i));
+  const pick = (e: PointerEvent<SVGSVGElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width <= 0) return;
+    const x = ((e.clientX - box.left) / box.width) * width;
+    const next = clamp(indexForX(x));
+    if (next !== selectedIndex) onSelect(next);
+  };
+  return {
+    role: "slider",
+    tabIndex: 0,
+    "aria-valuemin": 1,
+    "aria-valuemax": count,
+    "aria-valuenow": selectedIndex + 1,
+    "aria-valuetext": valueText,
+    onPointerDown: pick,
+    onPointerMove: (e: PointerEvent<SVGSVGElement>) => {
+      if (e.pointerType === "mouse" && e.buttons !== 1) return;
+      pick(e);
+    },
+    onKeyDown: (e: KeyboardEvent<SVGSVGElement>) => {
+      const next =
+        e.key === "ArrowLeft" || e.key === "ArrowDown"
+          ? selectedIndex - 1
+          : e.key === "ArrowRight" || e.key === "ArrowUp"
+          ? selectedIndex + 1
+          : e.key === "Home"
+          ? 0
+          : e.key === "End"
+          ? count - 1
+          : null;
+      if (next === null) return;
+      e.preventDefault();
+      onSelect(clamp(next));
+    },
+  };
+}
+
+function describeLog(log: SleepLog): string {
+  return `${log.wake_date}，${log.sleep_at || "--"} 到 ${
+    log.wake_at || "--"
+  }，${formatDurationShort(log.duration_min ?? 0)}`;
+}
+
+/** 日期標籤盡量對齊資料點，只有會超出圖表邊界時才往內推 */
+function clampLabelX(x: number, width: number): number {
+  const half = 18;
+  return Math.max(half, Math.min(width - half, x));
+}
 
 /**
  * 量測圖表容器寬度，讓 SVG viewBox 與實際像素 1:1，
@@ -79,7 +163,7 @@ function getSparseTickIndices(
 }
 
 /**
- * 睡眠時段帶狀圖 (Sleep Window Band Chart) - 100% 原生 React 19 SVG
+ * 睡眠時段帶狀圖 (Sleep Window Band Chart) - 原生 React SVG
  * Y 軸以午夜 00:00 為基準，往上到 21:00 (-180)，往下到 13:00 (+780)
  */
 export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
@@ -103,7 +187,7 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
 
   if (valid.length === 0) {
     return (
-      <div className="h-44 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-44 flex items-center justify-center text-xs text-slate-400">
         尚無足夠睡眠區間資料
       </div>
     );
@@ -141,11 +225,13 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
   const yForOffset = (off: number) =>
     padTop + ((off - minOffset) / span) * plotH;
 
+  // 有白天睡眠時範圍會拉長，改用較疏的刻度避免文字重疊
+  const tickStep = span > 1200 ? 240 : 120;
   const yTicks: number[] = [];
   for (
-    let t = Math.ceil(minOffset / 120) * 120;
+    let t = Math.ceil(minOffset / tickStep) * tickStep;
     t <= maxWake;
-    t += 120
+    t += tickStep
   ) {
     yTicks.push(t);
   }
@@ -160,7 +246,17 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
   const barW = Math.max(3, Math.min(12, stepW * 0.68));
   const xCenterForIdx = (idx: number) => padLeft + (idx + 0.5) * stepW;
   const xTickSet = getSparseTickIndices(valid.length, xCenterForIdx, 52, 5);
-  const selected = valid.find((l) => l.id === selectedId) || valid[valid.length - 1];
+  const foundIndex = valid.findIndex((l) => l.id === selectedId);
+  const selectedIndex = foundIndex >= 0 ? foundIndex : valid.length - 1;
+  const selected = valid[selectedIndex];
+  const scrub = getScrubProps({
+    count: valid.length,
+    selectedIndex,
+    indexForX: (x) => Math.floor((x - padLeft) / stepW),
+    onSelect: (i) => setSelectedId(valid[i].id),
+    width,
+    valueText: describeLog(selected),
+  });
 
   return (
     <div ref={chartRef} className="space-y-2">
@@ -183,7 +279,10 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto select-none overflow-visible"
+        className={SVG_CLASS}
+        style={SVG_STYLE}
+        aria-label="作息帶狀圖，用左右方向鍵切換日期"
+        {...scrub}
       >
         {yTicks.map((t) => {
           const y = yForOffset(t);
@@ -204,7 +303,7 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
                 y={y + 3.5}
                 textAnchor="end"
                 fontSize={AXIS_FONT}
-                fill={isMidnight ? "#a5b4fc" : "#64748b"}
+                fill={isMidnight ? "#a5b4fc" : AXIS_COLOR}
                 fontFamily="monospace"
               >
                 {formatTick(t)}
@@ -230,28 +329,9 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
             ? "#818cf8"
             : "#fbbf24";
           const isSelected = l.id === selected.id;
-          const labelAnchor =
-            idx === 0 ? "start" : idx === valid.length - 1 ? "end" : "middle";
-          const labelX =
-            idx === 0
-              ? padLeft
-              : idx === valid.length - 1
-              ? width - padRight
-              : x + barW / 2;
 
           return (
-            <g
-              key={l.id}
-              onClick={() => setSelectedId(l.id)}
-              className="cursor-pointer"
-            >
-              <rect
-                x={slotX}
-                y={padTop}
-                width={stepW}
-                height={plotH}
-                fill="transparent"
-              />
+            <g key={l.id}>
               {isSelected && (
                 <line
                   x1={x + barW / 2}
@@ -278,11 +358,11 @@ export function SleepWindowSvgChart({ logs }: { logs: SleepLog[] }) {
               />
               {xTickSet.has(idx) && (
                 <text
-                  x={labelX}
+                  x={clampLabelX(x + barW / 2, width)}
                   y={height - 6}
-                  textAnchor={labelAnchor}
+                  textAnchor="middle"
                   fontSize={AXIS_FONT}
-                  fill="#64748b"
+                  fill={AXIS_COLOR}
                   fontFamily="monospace"
                 >
                   {l.wake_date.slice(5)}
@@ -334,7 +414,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
 
   if (valid.length < 2) {
     return (
-      <div className="h-40 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-40 flex items-center justify-center text-xs text-slate-400">
         至少需要 2 筆紀錄才會繪製趨勢線
       </div>
     );
@@ -367,13 +447,11 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
   const yTicks: number[] = [];
   for (const m of sortedTicks) {
     const prev = yTicks[yTicks.length - 1];
-    if (
-      prev === undefined ||
-      m === 420 ||
-      Math.abs(yForMin(prev) - yForMin(m)) >= 14
-    ) {
-      yTicks.push(m);
-    }
+    const tooClose =
+      prev !== undefined && Math.abs(yForMin(prev) - yForMin(m)) < 14;
+    if (tooClose && m !== 420) continue;
+    if (tooClose) yTicks.pop(); // 7h 目標線一定要標
+    yTicks.push(m);
   }
 
   const points = valid.map((l, idx) => {
@@ -382,13 +460,30 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
     return { x, y, log: l };
   });
 
-  const linePath = points
-    .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+  // 中間有缺日時斷開實線，改用淡虛線相連，避免看起來像每天都有紀錄
+  const segments: (typeof points)[] = [];
+  points.forEach((p, idx) => {
+    const prev = points[idx - 1];
+    if (prev && daysBetweenYMD(prev.log.wake_date, p.log.wake_date) <= 1) {
+      segments[segments.length - 1].push(p);
+    } else {
+      segments.push([p]);
+    }
+  });
+  const toPath = (ps: typeof points) =>
+    ps
+      .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(" ");
+  const baseY = (padTop + plotH).toFixed(1);
+  const linePath = segments.map(toPath).join(" ");
+  const gapPath = segments
+    .slice(1)
+    .map((seg, idx) => {
+      const before = segments[idx];
+      return toPath([before[before.length - 1], seg[0]]);
+    })
     .join(" ");
-
-  const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(
-    padTop + plotH
-  ).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+  const areaPath = `${toPath(points)} L ${points[points.length - 1].x.toFixed(1)} ${baseY} L ${points[0].x.toFixed(1)} ${baseY} Z`;
 
   const xTickSet = getSparseTickIndices(
     points.length,
@@ -396,8 +491,18 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
     52,
     5
   );
-  const selected = valid.find((l) => l.id === selectedId) || valid[valid.length - 1];
+  const foundIndex = valid.findIndex((l) => l.id === selectedId);
+  const selectedIndex = foundIndex >= 0 ? foundIndex : valid.length - 1;
+  const selected = valid[selectedIndex];
   const slotW = plotW / Math.max(1, points.length - 1);
+  const scrub = getScrubProps({
+    count: valid.length,
+    selectedIndex,
+    indexForX: (x) => Math.round((x - padLeft) / slotW),
+    onSelect: (i) => setSelectedId(valid[i].id),
+    width,
+    valueText: describeLog(selected),
+  });
 
   return (
     <div ref={chartRef} className="space-y-2">
@@ -420,7 +525,10 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto select-none overflow-visible"
+        className={SVG_CLASS}
+        style={SVG_STYLE}
+        aria-label="睡眠時長趨勢，用左右方向鍵切換日期"
+        {...scrub}
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -448,7 +556,7 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
                 y={y + 3.5}
                 textAnchor="end"
                 fontSize={AXIS_FONT}
-                fill={isGoal ? "#2dd4bf" : "#64748b"}
+                fill={isGoal ? "#2dd4bf" : AXIS_COLOR}
                 fontFamily="monospace"
               >
                 {m / 60}h
@@ -458,7 +566,23 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
         })}
 
         <path d={areaPath} fill={`url(#${gradId})`} />
-        <path d={linePath} fill="none" stroke="#818cf8" strokeWidth="2" />
+        {gapPath && (
+          <path
+            d={gapPath}
+            fill="none"
+            stroke="#818cf8"
+            strokeOpacity="0.45"
+            strokeWidth="1.2"
+            strokeDasharray="2 4"
+          />
+        )}
+        <path
+          d={linePath}
+          fill="none"
+          stroke="#818cf8"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
 
         {points.map((p, idx) => {
           const dur = p.log.duration_min ?? 0;
@@ -471,24 +595,9 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
             : dur >= 360
             ? "#a5b4fc"
             : "#fbbf24";
-          const hitX = Math.max(padLeft, p.x - slotW / 2);
-          const hitRight = Math.min(width - padRight, p.x + slotW / 2);
-          const labelAnchor =
-            idx === 0 ? "start" : idx === points.length - 1 ? "end" : "middle";
 
           return (
-            <g
-              key={p.log.id}
-              onClick={() => setSelectedId(p.log.id)}
-              className="cursor-pointer"
-            >
-              <rect
-                x={hitX}
-                y={padTop}
-                width={Math.max(8, hitRight - hitX)}
-                height={plotH}
-                fill="transparent"
-              />
+            <g key={p.log.id}>
               {isSelected && (
                 <line
                   x1={p.x}
@@ -512,11 +621,11 @@ export function SleepDurationSvgChart({ logs }: { logs: SleepLog[] }) {
               />
               {xTickSet.has(idx) && (
                 <text
-                  x={p.x}
+                  x={clampLabelX(p.x, width)}
                   y={height - 6}
-                  textAnchor={labelAnchor}
+                  textAnchor="middle"
                   fontSize={AXIS_FONT}
-                  fill="#64748b"
+                  fill={AXIS_COLOR}
                   fontFamily="monospace"
                 >
                   {p.log.wake_date.slice(5)}
@@ -555,7 +664,7 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
 
   if (rows.length === 0 || nonEmptyRows.length === 0) {
     return (
-      <div className="h-36 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-36 flex items-center justify-center text-xs text-slate-400">
         尚無統計資料
       </div>
     );
@@ -580,15 +689,39 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
     if (!yTicks.includes(m)) yTicks.push(m);
   }
   yTicks.sort((a, b) => a - b);
+  // 上限拉高時 6h／8h 會擠到 7h 目標線的文字，太近就不標
+  const shownTicks = yTicks.filter(
+    (m) => m === 420 || (Math.abs(m - 420) / maxMin) * plotH >= 13
+  );
 
   const stepW = plotW / rows.length;
   const barW = Math.max(8, Math.min(34, stepW * 0.6));
-  // 窄螢幕（如 12 個月擠在 320px）時，標籤隔一個顯示、數值只顯示選取中的那根，避免文字重疊
-  const labelEvery = stepW >= 26 ? 1 : 2;
+  // 窄螢幕（如 12 個月擠在 320px）時，標籤省略「月／年」、數值只顯示選取中的那根，避免文字重疊
+  const labelFor = (r: PeriodStatsRow) =>
+    stepW < (r.label.length > 3 ? 44 : 28)
+      ? r.label.replace(/\s*[月年]$/, "")
+      : r.label;
   const showAllValues = stepW >= 30;
-  const selectedRow =
-    nonEmptyRows.find((r) => r.key === selectedKey) ||
-    nonEmptyRows[nonEmptyRows.length - 1];
+  const foundIndex = nonEmptyRows.findIndex((r) => r.key === selectedKey);
+  const selectedIndex = foundIndex >= 0 ? foundIndex : nonEmptyRows.length - 1;
+  const selectedRow = nonEmptyRows[selectedIndex];
+  const scrub = getScrubProps({
+    count: nonEmptyRows.length,
+    selectedIndex,
+    indexForX: (x) => {
+      const slot = Math.max(
+        0,
+        Math.min(rows.length - 1, Math.floor((x - padLeft) / stepW))
+      );
+      const hit = nonEmptyRows.indexOf(rows[slot]);
+      return hit >= 0 ? hit : selectedIndex;
+    },
+    onSelect: (i) => setSelectedKey(nonEmptyRows[i].key),
+    width,
+    valueText: `${selectedRow.label}，平均 ${formatDurationShort(
+      selectedRow.stats.avgDurationMin
+    )}，${selectedRow.stats.count} 筆`,
+  });
 
   return (
     <div ref={chartRef} className="space-y-2">
@@ -608,9 +741,12 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto select-none overflow-visible"
+        className={SVG_CLASS}
+        style={SVG_STYLE}
+        aria-label="平均時長長條圖，用左右方向鍵切換"
+        {...scrub}
       >
-        {yTicks.map((m) => {
+        {shownTicks.map((m) => {
           const y = padTop + ((maxMin - m) / maxMin) * plotH;
           const isGoal = m === 420;
           return (
@@ -628,7 +764,7 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
                 y={y + 3.5}
                 textAnchor="end"
                 fontSize={AXIS_FONT}
-                fill={isGoal ? "#2dd4bf" : "#64748b"}
+                fill={isGoal ? "#2dd4bf" : AXIS_COLOR}
                 fontFamily="monospace"
               >
                 {m / 60}h
@@ -653,17 +789,15 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
                 >
                   —
                 </text>
-                {idx % labelEvery === 0 && (
-                  <text
-                    x={x + barW / 2}
-                    y={height - 6}
-                    textAnchor="middle"
-                    fontSize={AXIS_FONT}
-                    fill="#94a3b8"
-                  >
-                    {r.label}
-                  </text>
-                )}
+                <text
+                  x={x + barW / 2}
+                  y={height - 6}
+                  textAnchor="middle"
+                  fontSize={AXIS_FONT}
+                  fill={AXIS_COLOR}
+                >
+                  {labelFor(r)}
+                </text>
               </g>
             );
           }
@@ -674,18 +808,7 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
           const isSelected = r.key === selectedRow.key;
 
           return (
-            <g
-              key={r.key}
-              onClick={() => setSelectedKey(r.key)}
-              className="cursor-pointer"
-            >
-              <rect
-                x={slotX}
-                y={padTop}
-                width={stepW}
-                height={plotH + padBottom}
-                fill="transparent"
-              />
+            <g key={r.key}>
               <rect
                 x={x}
                 y={y}
@@ -713,18 +836,16 @@ export function PeriodAvgBarSvgChart({ rows }: { rows: PeriodStatsRow[] }) {
                   {(avg / 60).toFixed(1)}h
                 </text>
               )}
-              {idx % labelEvery === 0 && (
-                <text
-                  x={x + barW / 2}
-                  y={height - 6}
-                  textAnchor="middle"
-                  fontSize={AXIS_FONT}
-                  fill={isSelected ? "#e2e8f0" : "#94a3b8"}
-                  fontWeight={isSelected ? "bold" : "normal"}
-                >
-                  {r.label}
-                </text>
-              )}
+              <text
+                x={x + barW / 2}
+                y={height - 6}
+                textAnchor="middle"
+                fontSize={AXIS_FONT}
+                fill={isSelected ? "#e2e8f0" : AXIS_COLOR}
+                fontWeight={isSelected ? "bold" : "normal"}
+              >
+                {labelFor(r)}
+              </text>
             </g>
           );
         })}
