@@ -2,6 +2,8 @@
   "id": "/",
   "name": "Sleep - 睡眠作息日誌",
   "short_name": "Sleep",
+  "lang": "zh-Hant-TW",
+  "dir": "ltr",
   "description": "極簡每日睡眠記錄、作息趨勢分析與多年純文字無痛匯入 PWA",
   "start_url": "/",
   "scope": "/",
