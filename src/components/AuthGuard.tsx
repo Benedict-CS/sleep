@@ -30,7 +30,7 @@ export function PreviewBanner() {
     <div className="mb-4 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 text-xs text-amber-200 text-center">
       {kind === "no-auth" ? (
         <>
-          預覽模式（已預載 2026 紀錄）：尚未設定{" "}
+          預覽模式：尚未設定{" "}
           <code className="font-mono text-amber-300">SUPABASE_URL</code> 與{" "}
           <code className="font-mono text-amber-300">SUPABASE_SECRET_KEY</code>
           ，目前變更暫存於本機瀏覽器。

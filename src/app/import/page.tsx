@@ -12,6 +12,7 @@ import {
 import {
   bulkImportSleepLogs,
   fetchAuthState,
+  fetchSeedText,
   getInstantCachedLogs,
   loadSleepLogs,
   type AuthState,
@@ -266,11 +267,14 @@ export default function ImportPage() {
               type="button"
               onClick={async () => {
                 try {
-                  const { SLEEP_ALL_SEED_RAW } = await import("@/lib/sleep-seed");
+                  const text = await fetchSeedText();
                   setBackup(null);
-                  setRawText(SLEEP_ALL_SEED_RAW);
-                } catch {
-                  setImportMsg({ text: "載入預載資料失敗", isError: true });
+                  setRawText(text);
+                } catch (err: any) {
+                  setImportMsg({
+                    text: err?.message || "載入預載資料失敗",
+                    isError: true,
+                  });
                 }
               }}
               className="min-h-[44px] flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/25 cursor-pointer active:scale-95"

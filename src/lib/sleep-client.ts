@@ -178,14 +178,28 @@ async function getPreviewLogs(): Promise<SleepLog[]> {
       const parsed = JSON.parse(raw) as SleepLog[];
       if (Array.isArray(parsed)) return repairAmigoPreviewLog(parsed);
     }
-    const { getSeedSleepLogs } = await import("./sleep-seed");
-    const seeded = getSeedSleepLogs();
-    localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(seeded));
-    return seeded;
+  } catch {}
+  return [];
+}
+
+/** 讀取本人早期的文字紀錄（需登入；內容只存在伺服器，不在前端檔案裡） */
+export async function fetchSeedText(): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetchWithTimeout("/api/sleep/seed", {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    });
   } catch {
-    const { getSeedSleepLogs } = await import("./sleep-seed");
-    return getSeedSleepLogs();
+    throw new Error("網路連線異常，請確認網路後再試");
   }
+  if (res.status === 401) notifyAuthExpired();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || typeof data?.text !== "string") {
+    throw new Error(data?.error || "載入預載資料失敗");
+  }
+  return data.text;
 }
 
 function repairAmigoPreviewLog(logs: SleepLog[]): SleepLog[] {

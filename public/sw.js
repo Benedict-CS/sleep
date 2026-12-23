@@ -1,4 +1,4 @@
-const CACHE_NAME = "sleep-pwa-v14";
+const CACHE_NAME = "sleep-pwa-v15";
 // 每次部署的 /_next/static 檔名都不同；限制快取筆數避免同一版本內無限累積
 const MAX_STATIC_ENTRIES = 120;
 const OFFLINE_URL = "/offline.html";
