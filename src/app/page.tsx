@@ -36,7 +36,7 @@ import {
   offsetMinutesToTime,
   roundCurrentDateTimeForUser,
 } from "@/lib/sleep-stats";
-import { shiftMonth } from "@/lib/sleep-form";
+import { findOwnSavedLog, shiftMonth } from "@/lib/sleep-form";
 import { useToday } from "@/lib/use-today";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
@@ -178,6 +178,10 @@ export default function HomePage() {
       );
       const sleepDate = rounded.date;
       const nowIso = new Date().toISOString();
+      // 上次其實有存成功且已同步回來：那個編號已是另一段睡眠，不能再用，否則會蓋掉它
+      if (logs.some((l) => l.id === pendingLiveIdRef.current)) {
+        pendingLiveIdRef.current = null;
+      }
       pendingLiveIdRef.current ??= `sleep_live_${Date.now()}`;
       const log: SleepLog = {
         id: pendingLiveIdRef.current,
@@ -219,8 +223,13 @@ export default function HomePage() {
       });
       return;
     }
-    const wakeTime = roundCurrentDateTimeForUser(now, getAuthHint()?.user).time;
     const sleepAt = liveLog.sleep_at || "01:00";
+    // 上次按「起床了」已存好、只差移除進行中這筆：沿用當時的起床時間
+    const ownSaved = findOwnSavedLog(logs, liveLog.created_at, liveLog.id);
+    const wakeTime =
+      ownSaved?.sleep_at === sleepAt && ownSaved.wake_at
+        ? ownSaved.wake_at
+        : roundCurrentDateTimeForUser(now, getAuthHint()?.user).time;
     const dur = calcDurationMinutes(sleepAt, wakeTime);
     // 剛按就起床（0 分鐘），或入睡時間被改成比現在晚（會算成將近 24 小時）→ 先確認再存
     if (dur === 0 || dur > LONG_IN_PROGRESS_MINUTES) {
@@ -240,8 +249,8 @@ export default function HomePage() {
       const wakeDate = getWakeDateForSleep(sleepDate, sleepAt, wakeTime);
       const isNap = asNap || Boolean(liveLog.is_nap);
 
+      const others = logs.filter((l) => l !== ownSaved);
       let targetId = liveLog.id;
-      let createdAt = liveLog.created_at;
       const idsToDeleteAfterSave: string[] = [];
 
       if (isNap) {
@@ -253,7 +262,7 @@ export default function HomePage() {
           idsToDeleteAfterSave.push(liveLog.id);
         }
       } else {
-        const existingMain = logs.find(
+        const existingMain = others.find(
           (l) =>
             !l.deleted_at &&
             !l.is_nap &&
@@ -263,7 +272,7 @@ export default function HomePage() {
         const canonicalId = `sleep_${wakeDate}`;
 
         if (existingMain && existingMain.status === "estimated") {
-          const canonicalTaken = logs.some(
+          const canonicalTaken = others.some(
             (l) =>
               !l.deleted_at &&
               l.id === canonicalId &&
@@ -271,7 +280,6 @@ export default function HomePage() {
               l.id !== existingMain.id
           );
           targetId = !canonicalTaken ? canonicalId : existingMain.id;
-          createdAt = existingMain.created_at || liveLog.created_at;
           if (existingMain.id !== targetId) {
             idsToDeleteAfterSave.push(existingMain.id);
           }
@@ -281,7 +289,7 @@ export default function HomePage() {
         } else {
           const canAdoptCanonical =
             !existingMain &&
-            !logs.some(
+            !others.some(
               (l) =>
                 !l.deleted_at && l.id === canonicalId && l.id !== liveLog.id
             );
@@ -290,6 +298,10 @@ export default function HomePage() {
             idsToDeleteAfterSave.push(liveLog.id);
           }
         }
+      }
+
+      if (ownSaved && ownSaved.id !== targetId) {
+        idsToDeleteAfterSave.push(ownSaved.id);
       }
 
       const completed: SleepLog = {
@@ -302,7 +314,7 @@ export default function HomePage() {
         duration_min: dur,
         status: "normal",
         is_nap: isNap,
-        created_at: createdAt,
+        note: liveLog.note ?? ownSaved?.note ?? null,
         updated_at: new Date().toISOString(),
       };
       const hasDeletes = idsToDeleteAfterSave.some(

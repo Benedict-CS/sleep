@@ -22,7 +22,7 @@
    - `SUPABASE_SECRET_KEY`（同 Workout）
    - `AUTH_SESSION_SECRET`（長且隨機的私密值）
    - 單一登入可用 `SLEEP_USERNAME` / `SLEEP_PASSWORD`；多個登入使用 `SLEEP_ACCOUNTS_JSON` JSON 物件，例如 `{"Benedict":"密碼","Amigo":"另一組密碼"}`。不要把真實密碼提交到 Git。
-   - `SLEEP_SEED_OWNER`（預設 `Benedict`；只有這個帳號會自動載入舊版內建種子紀錄）
+   - `SLEEP_SEED_OWNER`（預設 `Benedict`；只有這個帳號能在「匯入」頁手動載入舊版內建紀錄）
    - 忘記密碼時：在 App 內改過密碼的帳號，以 Supabase `sleep_account_passwords` 表的值為準（明文，可在 Table Editor 查看或刪除該列，刪除後改用環境變數）；沒改過的帳號，修改 `SLEEP_ACCOUNTS_JSON` 後重新部署。
    - 同一網路位址 10 分鐘內密碼錯 10 次會暫停嘗試，最多等 10 分鐘。
 3. 儲存環境變數並部署。首次部署可在 repo 目錄登入並連結 Vercel 專案，再執行部署指令：

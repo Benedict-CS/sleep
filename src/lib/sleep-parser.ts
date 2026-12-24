@@ -488,8 +488,12 @@ export function parseSleepText(
  * 因此改用內容比對避免「匯出 → 再匯入」產生重複紀錄。
  */
 export function getSleepImportSignature(
-  log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at" | "is_nap">
+  log: Pick<SleepLog, "wake_date" | "sleep_at" | "wake_at" | "is_nap" | "note">
 ): string {
+  // 特殊日沒有時間，同一天可能有兩筆，只能靠備註分辨
+  if (!log.sleep_at && !log.wake_at) {
+    return `${log.wake_date}|special|${(log.note || "").replace(/\s+/g, " ").trim()}`;
+  }
   return `${log.wake_date}|${log.sleep_at || ""}|${log.wake_at || ""}|${
     log.is_nap ? "nap" : "main"
   }`;

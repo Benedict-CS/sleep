@@ -45,4 +45,10 @@ assert.deepEqual(getLogDateRange(source), ["2026-12-02", "2026-12-05"]);
 assert.equal(getLogDateRange([]), null);
 assert.equal(sortNewestFirst(source)[0].wake_date, "2026-12-05");
 
+// 同一天兩筆特殊日都要還原；再匯入一次不重複
+const special = (id: string, note: string) => ({ ...source[0], id, sleep_at: null, wake_at: null, duration_min: null, status: "special" as const, is_nap: false, note });
+const twoSpecials = parseSleepBackup(JSON.stringify([special("sp1", "搭機"), special("sp2", "熬夜")])).logs;
+assert.equal(planSleepImport(twoSpecials, []).toInsert.length, 2);
+assert.equal(planSleepImport(twoSpecials, twoSpecials.map((l) => ({ ...l, id: `x${l.id}` }))).toInsert.length, 0);
+
 console.log("sleep-backup tests passed");

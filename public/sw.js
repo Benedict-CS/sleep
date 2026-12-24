@@ -5,26 +5,23 @@ const OFFLINE_URL = "/offline.html";
 // 這些頁面的 HTML 只是靜態外殼，不含任何帳號或睡眠資料，可以存下來離線開啟
 const PAGE_PATHS = ["/", "/calendar", "/analytics", "/settings"];
 
-function trimCache(cacheName, maxEntries) {
-  return caches.open(cacheName).then((cache) =>
-    cache.keys().then((keys) => {
-      // 預先快取的檔案與頁面外殼不參與淘汰，維持離線可用
-      const trimmable = keys.filter(
-        (key) => {
-          const path = new URL(key.url).pathname;
-          return (
-            PRECACHE_URLS.indexOf(path) === -1 && PAGE_PATHS.indexOf(path) === -1
-          );
-        }
-      );
-      if (trimmable.length <= maxEntries) return;
-      // keys() 依加入順序回傳，先刪最舊的
-      return Promise.all(
-        trimmable
-          .slice(0, trimmable.length - maxEntries)
-          .map((key) => cache.delete(key))
-      );
-    })
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  // 預先快取的檔案、頁面外殼與它們需要的檔案不參與淘汰，維持離線可用
+  // （共用的 JS 每次部署檔名不變，會是最舊的一批，只看順序會先被刪掉）
+  const keep = new Set(PRECACHE_URLS.concat(PAGE_PATHS));
+  for (const path of PAGE_PATHS) {
+    const saved = await cache.match(path);
+    if (saved) assetsOf(await saved.text()).forEach((asset) => keep.add(asset));
+  }
+  const trimmable = keys.filter((key) => !keep.has(new URL(key.url).pathname));
+  // keys() 依加入順序回傳，先刪最舊的
+  await Promise.all(
+    trimmable
+      .slice(0, Math.max(0, trimmable.length - maxEntries))
+      .map((key) => cache.delete(key))
   );
 }
 const PRECACHE_URLS = [
@@ -74,7 +71,7 @@ async function savePages(path, response) {
   await trimCache(CACHE_NAME, MAX_STATIC_ENTRIES);
 }
 
-/** 第一次安裝時頁面不是經由這裡載入的，由頁面通知補存；已存過就不再連網 */
+/** 安裝時存下頁面（失敗的話，頁面載入後會通知補存）；已存過就不再連網 */
 async function saveFirstPages() {
   const cache = await caches.open(CACHE_NAME);
   if (await cache.match("/")) return;
@@ -106,7 +103,11 @@ async function offlineResponse(path) {
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      // 換快取版本時，啟用後會刪掉舊快取；先存好頁面，更新完馬上離線也打得開
+      .then(() => saveFirstPages().catch(() => {}))
   );
 });
 

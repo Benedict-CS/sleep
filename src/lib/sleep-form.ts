@@ -46,6 +46,26 @@ export function getNewLogSleepDate(
   return getDefaultSleepDateForWakeDate(wakeDate, sleepAt, wakeAt);
 }
 
+/**
+ * 找出「這次操作先前已寫進雲端」的那一筆：回覆遺失或後續刪除失敗時，畫面會顯示失敗，
+ * 但同步後它已在清單裡；重試要沿用它，不能當成同一天的另一段睡眠再存一筆。
+ * 以建立時間（毫秒）辨識，所以只能用在建立時間不會重複的紀錄，不能用在批次匯入的紀錄。
+ */
+export function findOwnSavedLog(
+  logs: SleepLog[],
+  createdAt: string,
+  exceptId?: string
+): SleepLog | undefined {
+  const time = Date.parse(createdAt);
+  return logs.find(
+    (l) =>
+      !l.deleted_at &&
+      l.status !== "in_progress" &&
+      l.id !== exceptId &&
+      Date.parse(l.created_at) === time
+  );
+}
+
 /** 取整可能讓入睡時間比現在晚幾分鐘，容許這個誤差 */
 const FUTURE_TOLERANCE_MIN = 5;
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser, isSeedOwner } from "@/lib/server/auth";
+import { getAuthenticatedUser } from "@/lib/server/auth";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/server/supabaseAdmin";
 import { normalizeSleepLogInput } from "@/lib/sleep-log-validate";
 import type { SleepLog } from "@/lib/types";
@@ -42,7 +42,6 @@ export async function GET(req: Request) {
 
     const rows: SleepLog[] = [];
     let offset = 0;
-    let seedAttempted = false;
 
     while (true) {
       let query = supabase
@@ -70,47 +69,8 @@ export async function GET(req: Request) {
 
       const page = (data || []) as SleepLog[];
 
-      // 僅在全量讀取且第 1 頁為空時，才檢查是否需要首次自動匯入種子
-      if (!since && offset === 0 && page.length === 0 && !seedAttempted) {
-        const { count: existingTotalCount, error: countErr } = await supabase
-          .from("sleep_logs")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", user);
-
-        if (countErr) {
-          return NextResponse.json(
-            { error: `檢查 sleep_logs 數量失敗: ${countErr.message}` },
-            { status: 500, headers: NO_STORE }
-          );
-        }
-
-        if (
-          isSeedOwner(user) &&
-          typeof existingTotalCount === "number" &&
-          existingTotalCount === 0
-        ) {
-          const { getSeedSleepLogs } = await import("@/lib/sleep-seed");
-          const seedLogs = getSeedSleepLogs();
-          for (let i = 0; i < seedLogs.length; i += CHUNK_SIZE) {
-            const chunk = seedLogs
-              .slice(i, i + CHUNK_SIZE)
-              .map((log) => ({ ...log, user_id: user }));
-            const { error: seedErr } = await supabase
-              .from("sleep_logs")
-              .upsert(chunk, { onConflict: "user_id,id" });
-            if (seedErr) {
-              return NextResponse.json(
-                { error: `自動匯入種子資料失敗: ${seedErr.message}` },
-                { status: 500, headers: NO_STORE }
-              );
-            }
-          }
-          // 重新拉取剛匯入的第一批資料（僅重試一次避免異常無限迴圈）
-          seedAttempted = true;
-          continue;
-        }
-      }
-
+      // 空的就維持空的：若自動載入內建舊紀錄，會先佔用編號，之後還原備份時
+      // 改過的紀錄反而會被當成已存在而略過。需要時可在「匯入」頁手動載入。
       rows.push(...page);
       if (page.length < PAGE_SIZE) break;
       offset += PAGE_SIZE;

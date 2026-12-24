@@ -8,6 +8,7 @@ import {
   saveSleepLog,
 } from "@/lib/sleep-client";
 import {
+  findOwnSavedLog,
   getInProgressSleepDate,
   getNewLogSleepDate,
   parseQuickSleepLine,
@@ -119,6 +120,7 @@ export default function SleepLogModal({
   const timesTouchedRef = useRef(false);
   // 同一次開啟共用一個編號：儲存失敗後重試會覆寫同一筆，不會多出重複紀錄
   const newIdSuffixRef = useRef(Date.now());
+  const attemptedIdRef = useRef<string | null>(null);
   const pressedBackdropRef = useRef(false);
   const formSnapshot = JSON.stringify([
     formSleepAt,
@@ -135,6 +137,19 @@ export default function SleepLogModal({
     top: number;
     height: number;
   } | null>(null);
+
+  // 新增、進行中：這次的建立時間不會重複，可直接辨識。
+  // 修改舊紀錄：匯入的紀錄建立時間可能相同，只認這個視窗送出過的編號。
+  const createdAt =
+    editingLog?.created_at || new Date(newIdSuffixRef.current).toISOString();
+  const ownSaved = findOwnSavedLog(
+    editingLog && editingLog.status !== "in_progress"
+      ? logs.filter((l) => l.id === attemptedIdRef.current)
+      : logs,
+    createdAt,
+    editingLog?.id
+  );
+  const otherLogs = logs.filter((l) => l !== ownSaved);
 
   /** 點背景或按 Escape 容易誤觸，有未儲存的修改時先確認 */
   function dismiss() {
@@ -292,7 +307,7 @@ export default function SleepLogModal({
             initialWakeDate,
             sleepAt,
             wakeAt,
-            logs,
+            otherLogs,
             getLocalDateString()
           )
     );
@@ -496,11 +511,9 @@ export default function SleepLogModal({
           : calcDurationMinutes(formSleepAt, formWakeAt);
 
       let targetId = editingLog?.id || "";
-      let createdAt = nowIso;
       const idsToDeleteAfterSave: string[] = [];
 
       if (editingLog) {
-        createdAt = editingLog.created_at || nowIso;
         const wasCanonical =
           editingLog.id === `sleep_${editingLog.wake_date}` ||
           /^sleep_\d{4}-\d{2}-\d{2}$/.test(editingLog.id);
@@ -515,7 +528,7 @@ export default function SleepLogModal({
         } else if (isInProgress) {
           targetId = editingLog.id;
         } else {
-          const existingMain = logs.find(
+          const existingMain = otherLogs.find(
             (l) =>
               !l.deleted_at &&
               !l.is_nap &&
@@ -530,7 +543,7 @@ export default function SleepLogModal({
             existingMain.status === "estimated"
           ) {
             const newCanonicalId = `sleep_${recordDate}`;
-            const canonicalTaken = logs.some(
+            const canonicalTaken = otherLogs.some(
               (l) =>
                 !l.deleted_at &&
                 l.id === newCanonicalId &&
@@ -538,7 +551,6 @@ export default function SleepLogModal({
                 l.id !== existingMain.id
             );
             targetId = !canonicalTaken ? newCanonicalId : existingMain.id;
-            createdAt = existingMain.created_at || createdAt;
             if (editingLog.id !== targetId) {
               idsToDeleteAfterSave.push(editingLog.id);
             }
@@ -547,7 +559,7 @@ export default function SleepLogModal({
             }
           } else if (!existingMain) {
             const newCanonicalId = `sleep_${recordDate}`;
-            const canonicalTaken = logs.some(
+            const canonicalTaken = otherLogs.some(
               (l) =>
                 !l.deleted_at &&
                 l.id === newCanonicalId &&
@@ -572,7 +584,7 @@ export default function SleepLogModal({
       } else if (effectiveIsNap) {
         targetId = `sleep_${recordDate}_nap_${newIdSuffixRef.current}`;
       } else {
-        const existingMain = logs.find(
+        const existingMain = otherLogs.find(
           (l) =>
             !l.deleted_at &&
             !l.is_nap &&
@@ -581,20 +593,19 @@ export default function SleepLogModal({
         );
         if (existingMain && existingMain.status === "estimated") {
           const canonicalId = `sleep_${recordDate}`;
-          const canonicalTaken = logs.some(
+          const canonicalTaken = otherLogs.some(
             (l) =>
               !l.deleted_at &&
               l.id === canonicalId &&
               l.id !== existingMain.id
           );
           targetId = !canonicalTaken ? canonicalId : existingMain.id;
-          createdAt = existingMain.created_at || nowIso;
           if (existingMain.id !== targetId) {
             idsToDeleteAfterSave.push(existingMain.id);
           }
         } else {
           const canonicalId = `sleep_${recordDate}`;
-          const canonicalTaken = logs.some(
+          const canonicalTaken = otherLogs.some(
             (l) => !l.deleted_at && l.id === canonicalId
           );
           if (!existingMain && !canonicalTaken) {
@@ -604,6 +615,11 @@ export default function SleepLogModal({
           }
         }
       }
+
+      if (ownSaved && !isInProgress && ownSaved.id !== targetId) {
+        idsToDeleteAfterSave.push(ownSaved.id);
+      }
+      attemptedIdRef.current = targetId;
 
       const log: SleepLog = {
         id: targetId,
@@ -655,7 +671,7 @@ export default function SleepLogModal({
   const effectiveIsNapPreview = formStatus === "special" ? false : formIsNap;
   const existingMainOnFormDate =
     formStatus !== "in_progress" && !effectiveIsNapPreview
-      ? logs.find(
+      ? otherLogs.find(
           (l) =>
             !l.deleted_at &&
             !l.is_nap &&

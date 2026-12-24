@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   daysBetweenYMD,
+  findOwnSavedLog,
   getInProgressSleepDate,
   getNewLogSleepDate,
   parseQuickSleepLine,
@@ -100,5 +101,21 @@ assert.equal(daysBetweenYMD("2026-12-31", "2027-01-01"), 1);
 assert.equal(daysBetweenYMD("2026-12-10", "2026-12-10"), 0);
 assert.equal(shiftMonth("2026-12", 1), "2027-01");
 assert.equal(shiftMonth("2026-01", -1), "2025-12");
+
+// 回覆遺失後重試：以建立時間認出自己先前存成功的那筆（資料庫回傳的時間格式不同）
+const startedAt = "2026-12-24T15:40:12.345Z";
+const saved = log("2026-12-24", { created_at: "2026-12-24T15:40:12.345+00:00" });
+const liveLog = log("2026-12-24", {
+  id: "sleep_live_1",
+  status: "in_progress",
+  created_at: startedAt,
+});
+assert.equal(findOwnSavedLog([liveLog, saved], startedAt, liveLog.id)?.id, saved.id);
+assert.equal(findOwnSavedLog([liveLog], startedAt), undefined);
+// 其他裝置存的同一天紀錄不是自己的，不可覆寫
+assert.equal(
+  findOwnSavedLog([log("2026-12-24", { created_at: "2026-12-24T15:41:00Z" })], startedAt),
+  undefined
+);
 
 console.log("sleep-form tests passed");
