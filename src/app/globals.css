@@ -143,6 +143,12 @@ html[data-season="xmas"] .season-xmas-group {
 }
 html[data-gift="ready"] .season-gift {
   display: flex;
+  animation: season-gift-pop 0.6s ease-out;
+}
+@keyframes season-gift-pop {
+  0% { opacity: 0; transform: translateY(14px) scale(0.3); }
+  60% { opacity: 1; transform: translateY(-5px) scale(1.2); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 .season-gift svg {
   width: 22px;
@@ -203,14 +209,15 @@ html[data-season="xmas"] .season-lights {
   to { opacity: 0.8; }
 }
 
-/* 雪橇：由左往右飛過一次，只動 transform */
+/* 雪橇：從畫面中間由左往右飛過一次，只動 transform */
 .santa-layer {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 72px);
+  top: 50%;
   left: 0;
   right: 0;
   z-index: 45;
-  height: 150px;
+  height: 190px;
+  margin-top: -95px;
   overflow: hidden;
   pointer-events: none;
 }
@@ -233,17 +240,17 @@ html[data-season="xmas"] .season-lights {
 }
 .santa-sleigh {
   position: absolute;
-  top: 16px;
+  top: 26px;
   left: 0;
-  width: 190px;
-  height: 51px;
+  width: 240px;
+  height: 64px;
   color: #aab4dc;
-  transform: translate3d(-200px, 24px, 0);
+  transform: translate3d(-250px, 24px, 0);
   animation: santa-fly 7s linear forwards;
 }
 .santa-message {
   position: absolute;
-  top: 92px;
+  top: 122px;
   left: 50%;
   width: max-content;
   max-width: calc(100vw - 2rem);
@@ -260,8 +267,8 @@ html[data-season="xmas"] .season-lights {
   animation: santa-message 7s ease-in-out forwards;
 }
 @keyframes santa-fly {
-  from { transform: translate3d(-200px, 24px, 0) rotate(-3deg); }
-  50% { transform: translate3d(calc(50vw - 95px), 4px, 0) rotate(0deg); }
+  from { transform: translate3d(-250px, 24px, 0) rotate(-3deg); }
+  50% { transform: translate3d(calc(50vw - 120px), 4px, 0) rotate(0deg); }
   to { transform: translate3d(calc(100vw + 10px), 18px, 0) rotate(3deg); }
 }
 @keyframes santa-message {
@@ -402,6 +409,7 @@ html[data-season] [data-season-trigger] {
   .season-snow {
     display: none;
   }
+  html[data-gift="ready"] .season-gift,
   .season-gift svg,
   .season-lights span::after {
     animation: none;

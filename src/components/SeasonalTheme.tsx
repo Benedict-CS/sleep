@@ -7,13 +7,12 @@ import {
   getSeasonForDate,
   isWinter,
   nextSeasonPreview,
-  onSleepRecorded,
   SEASON_KEY_CODES,
   shouldSnow,
   type Season,
   type SeasonPreview,
 } from "@/lib/season";
-import { buildGiftLines, giftStorageKey } from "@/lib/season-gift";
+import { buildGiftLines } from "@/lib/season-gift";
 import { getInstantCachedLogs } from "@/lib/sleep-client";
 import { useReducedMotion, useSnowEnabled } from "@/lib/use-snow";
 import { getLocalDateString } from "@/lib/sleep-stats";
@@ -24,12 +23,12 @@ import { useToday } from "@/lib/use-today";
  * - 節日主題只在當天出現：聖誕 12/25、元旦 1/1、春節初一
  * - 飄雪在 12 至 2 月出現，與節日無關；可在設定頁關閉
  *
- * - 聖誕當天：標題列燈串；按「準備睡覺」或記一筆後雪橇飛過；標題列的禮物盒每年可拆一次
+ * - 聖誕當天：標題列燈串；每次打開 App 雪橇從畫面中間飛過，飛完禮物盒出現在膠囊旁，拆過就收起，下次打開再送一次
  *
- * 預覽（聖誕預覽會直接飛一次雪橇，禮物盒也可以再拆）：
+ * 預覽（聖誕預覽會重飛一次雪橇）：
  * - 鍵盤依序按 1225（聖誕）、0101（元旦）或 0206（春節）；以實體按鍵判斷，中文輸入法開著也可以
  * - 手機：2 秒內連點左上角 SLEEP 標誌 5 下，依序切換 聖誕 → 元旦 → 春節 → 關閉
- * 純前端，不發任何網路請求；只有下雪開關與「禮物拆過了」會寫入本機儲存。
+ * 純前端，不發任何網路請求；只有下雪開關會寫入本機儲存。
  */
 
 const SEASON_LABEL: Record<Season, string> = {
@@ -118,12 +117,12 @@ export function SeasonalTheme() {
   const snowEnabled = useSnowEnabled();
   const reducedMotion = useReducedMotion();
   const [infoOpen, setInfoOpen] = useState(false);
-  const [giftOpened, setGiftOpened] = useState(true);
+  /** 雪橇飛完、還沒拆 */
+  const [giftReady, setGiftReady] = useState(false);
   /** 打開中的禮物內容；null 表示小卡顯示冷知識 */
   const [giftLines, setGiftLines] = useState<string[] | null>(null);
   /** 每飛一次加一，用來重播動畫；0 表示沒有在飛 */
   const [flight, setFlight] = useState(0);
-  const [goingToSleep, setGoingToSleep] = useState(true);
   const [factIndex, setFactIndex] = useState(0);
   const { toast, showToast, clearToast } = useToast();
   const keyBuffer = useRef("");
@@ -175,13 +174,9 @@ export function SeasonalTheme() {
         return;
       }
       if (target?.closest?.("[data-season-gift]")) {
-        const day = getLocalDateString();
-        setGiftLines(buildGiftLines(getInstantCachedLogs(), day));
+        setGiftLines(buildGiftLines(getInstantCachedLogs(), getLocalDateString()));
         setInfoOpen(true);
-        setGiftOpened(true);
-        try {
-          localStorage.setItem(giftStorageKey(day), "opened");
-        } catch {}
+        setGiftReady(false);
         return;
       }
       if (!target?.closest?.("[data-season-trigger]")) return;
@@ -217,35 +212,20 @@ export function SeasonalTheme() {
     if (active !== "xmas") setFlight(0);
   }, [active]);
 
-  // 禮物盒：每年拆一次；預覽時可以再拆
-  useEffect(() => {
-    let opened = false;
-    if (preview !== "xmas") {
-      try {
-        opened = localStorage.getItem(giftStorageKey(today)) === "opened";
-      } catch {}
-    }
-    setGiftOpened(opened);
-  }, [today, preview]);
-
   useEffect(() => {
     const root = document.documentElement;
-    if (active === "xmas" && !giftOpened) root.dataset.gift = "ready";
+    if (active === "xmas" && giftReady) root.dataset.gift = "ready";
     else delete root.dataset.gift;
     return () => {
       delete root.dataset.gift;
     };
-  }, [active, giftOpened]);
+  }, [active, giftReady]);
 
-  // 按「準備睡覺」或記一筆新的睡眠並存好後，雪橇飛過一次
+  // 每次打開 App（或開啟聖誕預覽）雪橇飛過一次，飛完才放下禮物
   useEffect(() => {
     if (active !== "xmas") return;
-    const fly = (sleeping: boolean) => {
-      setGoingToSleep(sleeping);
-      setFlight((n) => n + 1);
-    };
-    if (preview === "xmas") fly(true);
-    return onSleepRecorded(fly);
+    setGiftReady(false);
+    setFlight((n) => n + 1);
   }, [active, preview]);
 
   useEffect(() => {
@@ -345,8 +325,10 @@ export function SeasonalTheme() {
         <SantaFlight
           key={flight}
           still={reducedMotion}
-          goingToSleep={goingToSleep}
-          onDone={() => setFlight(0)}
+          onDone={() => {
+            setFlight(0);
+            setGiftReady(true);
+          }}
         />
       )}
       {info && fact && infoOpen && (

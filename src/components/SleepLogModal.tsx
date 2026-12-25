@@ -1,6 +1,5 @@
 "use client";
 
-import { notifySleepRecorded } from "@/lib/season";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, X } from "lucide-react";
 import {
@@ -651,8 +650,6 @@ export default function SleepLogModal({
         ? `已更新入睡時間 ${formSleepAt}`
         : `已記錄 ${formatDurationShort(dur ?? 0)} · ${mmdd(recordDate)} 起床`;
       await onSaved(recordDate, message);
-      // 起床日還沒到＝先記今晚的睡眠
-      if (!editingLog) notifySleepRecorded(recordDate > getLocalDateString());
     } catch (err: any) {
       setFormError(err?.message || "儲存失敗");
     } finally {

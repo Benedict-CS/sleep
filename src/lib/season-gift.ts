@@ -32,6 +32,3 @@ export function buildGiftLines(logs: SleepLog[], today: string): string[] {
   lines.push("每一個小時都是送給自己的禮物。");
   return lines;
 }
-
-/** 每年一份：拆過就收起來 */
-export const giftStorageKey = (today: string) => `sleep_xmas_gift_${today.slice(0, 4)}`;

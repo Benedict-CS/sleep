@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { isFullMoonDay, moonElongation, moonLitPath, moonPhaseName } from "./moon";
-import { buildGiftLines, giftStorageKey } from "./season-gift";
+import { buildGiftLines } from "./season-gift";
 import type { SleepLog } from "./types";
 
 // 日食必在新月、月食必在滿月：拿已知的食來對（UTC），容許 1.5 度（約 3 小時）
@@ -44,6 +44,5 @@ assert.match(lines[0], /一共睡了 18 小時/);
 assert.match(lines[1], /12\/13 .*8 小時 55 分/);
 assert.equal(buildGiftLines([log("2026-12-01", 480)], "2026-12-25").length, 2, "只有一晚不說最久");
 assert.match(buildGiftLines([], "2026-12-25")[0], /早睡券/);
-assert.equal(giftStorageKey("2026-12-25"), "sleep_xmas_gift_2026");
 
 console.log("moon.test.ts: ALL PASSED");
