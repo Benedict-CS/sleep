@@ -221,22 +221,11 @@ html[data-season="xmas"] .season-lights {
   overflow: hidden;
   pointer-events: none;
 }
-/* 墊一層夜空，雪橇飛過按鈕時才不會和文字疊在一起 */
-.santa-layer::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background: linear-gradient(rgba(8, 11, 20, 0), rgba(8, 11, 20, 0.94) 14%, rgba(8, 11, 20, 0.94) 84%, rgba(8, 11, 20, 0));
-  opacity: 0;
-  animation: santa-sky 7s ease-in-out forwards;
-}
-@keyframes santa-sky {
-  0% { opacity: 0; }
-  12%, 85% { opacity: 1; }
-  100% { opacity: 0; }
+/* 雪橇外圍描一圈深色邊，飛過文字和按鈕時仍看得清楚 */
+.santa-outline * {
+  stroke: #080b14;
+  stroke-width: 4.5;
+  stroke-linejoin: round;
 }
 .santa-sleigh {
   position: absolute;
@@ -244,6 +233,7 @@ html[data-season="xmas"] .season-lights {
   left: 0;
   width: 240px;
   height: 64px;
+  overflow: visible;
   color: #aab4dc;
   transform: translate3d(-250px, 24px, 0);
   animation: santa-fly 7s linear forwards;
