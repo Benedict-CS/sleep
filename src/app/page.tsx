@@ -37,6 +37,7 @@ import {
   roundCurrentDateTimeForUser,
 } from "@/lib/sleep-stats";
 import { findOwnSavedLog, shiftMonth } from "@/lib/sleep-form";
+import { SLEEP_STARTED_EVENT } from "@/lib/season";
 import { useToday } from "@/lib/use-today";
 import type { SleepLog } from "@/lib/types";
 import SleepLogModal from "@/components/SleepLogModal";
@@ -201,6 +202,8 @@ export default function HomePage() {
       pendingLiveIdRef.current = null;
       await refresh(true);
       showToast(`已開始記錄 · ${rounded.time} 入睡`);
+      // 聖誕節當天，SeasonalTheme 會讓雪橇飛過
+      window.dispatchEvent(new Event(SLEEP_STARTED_EVENT));
     } catch (err: any) {
       setError(err?.message || "開始睡眠紀錄失敗");
     } finally {

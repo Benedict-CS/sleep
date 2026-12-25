@@ -21,7 +21,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "npx --yes tsx src/lib/sleep-parser.test.ts && npx --yes tsx src/lib/sleep-stats.test.ts && npx --yes tsx src/lib/server/auth.test.ts && npx --yes tsx src/lib/season.test.ts && npx --yes tsx src/lib/server/throttle.test.ts && npx --yes tsx src/lib/sleep-log-validate.test.ts && npx --yes tsx src/lib/sleep-client.test.ts && npx --yes tsx src/lib/sleep-form.test.ts && npx --yes tsx src/lib/sleep-backup.test.ts && npx --yes tsx src/lib/seed-privacy.test.ts && npx --yes tsx src/lib/service-worker.test.ts",
+    "test": "npx --yes tsx src/lib/sleep-parser.test.ts && npx --yes tsx src/lib/sleep-stats.test.ts && npx --yes tsx src/lib/server/auth.test.ts && npx --yes tsx src/lib/season.test.ts && npx --yes tsx src/lib/moon.test.ts && npx --yes tsx src/lib/server/throttle.test.ts && npx --yes tsx src/lib/sleep-log-validate.test.ts && npx --yes tsx src/lib/sleep-client.test.ts && npx --yes tsx src/lib/sleep-form.test.ts && npx --yes tsx src/lib/sleep-backup.test.ts && npx --yes tsx src/lib/seed-privacy.test.ts && npx --yes tsx src/lib/service-worker.test.ts",
     "deploy": "npx vercel deploy --yes --prod --scope team_sGRRuKcFWr48UE0zblZkTCCe"
   },
   "dependencies": {

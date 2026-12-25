@@ -3,6 +3,9 @@
 export type Season = "xmas" | "newyear" | "lunar";
 export type SeasonPreview = Season | "off" | null;
 
+/** 按「準備睡覺」並存好後發出 */
+export const SLEEP_STARTED_EVENT = "sleep:started";
+
 /** 農曆春節（初一）國曆日期，MMDD。2027、2028 已查證；其餘為農曆換算。 */
 const LUNAR_NEW_YEAR: Record<number, string> = {
   2025: "0129",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SantaFlight } from "@/components/SantaFlight";
 import Toast, { useToast } from "@/components/Toast";
 import {
   getSeasonForDate,
@@ -8,10 +9,14 @@ import {
   nextSeasonPreview,
   SEASON_KEY_CODES,
   shouldSnow,
+  SLEEP_STARTED_EVENT,
   type Season,
   type SeasonPreview,
 } from "@/lib/season";
+import { buildGiftLines, giftStorageKey } from "@/lib/season-gift";
+import { getInstantCachedLogs } from "@/lib/sleep-client";
 import { useReducedMotion, useSnowEnabled } from "@/lib/use-snow";
+import { getLocalDateString } from "@/lib/sleep-stats";
 import { useToday } from "@/lib/use-today";
 
 /**
@@ -19,10 +24,12 @@ import { useToday } from "@/lib/use-today";
  * - 節日主題只在當天出現：聖誕 12/25、元旦 1/1、春節初一
  * - 飄雪在 12 至 2 月出現，與節日無關；可在設定頁關閉
  *
- * 預覽：
+ * - 聖誕當天：標題列燈串；按「準備睡覺」後雪橇飛過；標題列的禮物盒每年可拆一次
+ *
+ * 預覽（聖誕預覽會直接飛一次雪橇，禮物盒也可以再拆）：
  * - 鍵盤依序按 1225（聖誕）、0101（元旦）或 0206（春節）；以實體按鍵判斷，中文輸入法開著也可以
  * - 手機：2 秒內連點左上角 SLEEP 標誌 5 下，依序切換 聖誕 → 元旦 → 春節 → 關閉
- * 純前端，不發任何網路請求；只有下雪開關會寫入本機儲存。
+ * 純前端，不發任何網路請求；只有下雪開關與「禮物拆過了」會寫入本機儲存。
  */
 
 const SEASON_LABEL: Record<Season, string> = {
@@ -111,6 +118,11 @@ export function SeasonalTheme() {
   const snowEnabled = useSnowEnabled();
   const reducedMotion = useReducedMotion();
   const [infoOpen, setInfoOpen] = useState(false);
+  const [giftOpened, setGiftOpened] = useState(true);
+  /** 打開中的禮物內容；null 表示小卡顯示冷知識 */
+  const [giftLines, setGiftLines] = useState<string[] | null>(null);
+  /** 每飛一次加一，用來重播動畫；0 表示沒有在飛 */
+  const [flight, setFlight] = useState(0);
   const [factIndex, setFactIndex] = useState(0);
   const { toast, showToast, clearToast } = useToast();
   const keyBuffer = useRef("");
@@ -157,7 +169,18 @@ export function SeasonalTheme() {
       const target = e.target as Element | null;
       if (target?.closest?.("[data-season-info]")) {
         setFactIndex(0);
+        setGiftLines(null);
         setInfoOpen(true);
+        return;
+      }
+      if (target?.closest?.("[data-season-gift]")) {
+        const day = getLocalDateString();
+        setGiftLines(buildGiftLines(getInstantCachedLogs(), day));
+        setInfoOpen(true);
+        setGiftOpened(true);
+        try {
+          localStorage.setItem(giftStorageKey(day), "opened");
+        } catch {}
         return;
       }
       if (!target?.closest?.("[data-season-trigger]")) return;
@@ -190,7 +213,37 @@ export function SeasonalTheme() {
 
   useEffect(() => {
     if (!active) setInfoOpen(false);
+    if (active !== "xmas") setFlight(0);
   }, [active]);
+
+  // 禮物盒：每年拆一次；預覽時可以再拆
+  useEffect(() => {
+    let opened = false;
+    if (preview !== "xmas") {
+      try {
+        opened = localStorage.getItem(giftStorageKey(today)) === "opened";
+      } catch {}
+    }
+    setGiftOpened(opened);
+  }, [today, preview]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (active === "xmas" && !giftOpened) root.dataset.gift = "ready";
+    else delete root.dataset.gift;
+    return () => {
+      delete root.dataset.gift;
+    };
+  }, [active, giftOpened]);
+
+  // 按下「準備睡覺」並存好後，雪橇飛過一次
+  useEffect(() => {
+    if (active !== "xmas") return;
+    const fly = () => setFlight((n) => n + 1);
+    if (preview === "xmas") fly();
+    window.addEventListener(SLEEP_STARTED_EVENT, fly);
+    return () => window.removeEventListener(SLEEP_STARTED_EVENT, fly);
+  }, [active, preview]);
 
   useEffect(() => {
     if (!infoOpen) return;
@@ -254,7 +307,11 @@ export function SeasonalTheme() {
     []
   );
 
-  const info = active ? SEASON_INFO[active] : null;
+  const season = active ? SEASON_INFO[active] : null;
+  const info =
+    season && giftLines
+      ? { ...season, emoji: "🎁", facts: [{ title: "給你的聖誕禮物", body: giftLines }] }
+      : season;
   const fact = info ? info.facts[factIndex % info.facts.length] : null;
 
   return (
@@ -280,6 +337,13 @@ export function SeasonalTheme() {
             />
           ))}
         </div>
+      )}
+      {flight > 0 && (
+        <SantaFlight
+          key={flight}
+          still={reducedMotion}
+          onDone={() => setFlight(0)}
+        />
       )}
       {info && fact && infoOpen && (
         <div

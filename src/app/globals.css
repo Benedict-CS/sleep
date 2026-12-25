@@ -123,6 +123,159 @@ html[data-season="xmas"] header {
   box-shadow: 0 1px 0 rgba(248, 113, 113, 0.18), 0 8px 24px -16px rgba(134, 239, 172, 0.35);
 }
 
+/* 聖誕膠囊與禮物盒放在同一組 */
+.season-xmas-group {
+  display: none;
+  align-items: center;
+}
+html[data-season="xmas"] .season-xmas-group {
+  display: flex;
+}
+.season-gift {
+  display: none;
+  width: 44px;
+  height: 44px;
+  margin: -6px 0;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-gift="ready"] .season-gift {
+  display: flex;
+}
+.season-gift svg {
+  width: 22px;
+  height: 22px;
+  transform-origin: 50% 90%;
+  animation: season-gift-nudge 6s ease-in-out infinite;
+}
+@keyframes season-gift-nudge {
+  0%, 84%, 100% { transform: rotate(0deg); }
+  88% { transform: rotate(-9deg); }
+  92% { transform: rotate(8deg); }
+  96% { transform: rotate(-4deg); }
+}
+
+/* 標題列下的燈串：暖色、偏暗，緩慢明暗交替 */
+.season-lights {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 6px;
+  overflow: visible;
+  pointer-events: none;
+}
+html[data-season="xmas"] .season-lights {
+  display: flex;
+}
+.season-lights span {
+  position: relative;
+  flex: 1 1 0%;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 0 0 50% 50%;
+}
+.season-lights span::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 5px;
+  height: 7px;
+  margin-left: -2.5px;
+  border-radius: 45% 45% 50% 50%;
+  background: #e0a04a;
+  opacity: 0.4;
+  animation: season-light 4s ease-in-out infinite alternate;
+}
+.season-lights span:nth-child(3n + 1)::after {
+  background: #d9645f;
+  animation-delay: -1.3s;
+}
+.season-lights span:nth-child(3n + 2)::after {
+  background: #6fae7c;
+  animation-delay: -2.6s;
+}
+@keyframes season-light {
+  from { opacity: 0.25; }
+  to { opacity: 0.8; }
+}
+
+/* 雪橇：由左往右飛過一次，只動 transform */
+.santa-layer {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 72px);
+  left: 0;
+  right: 0;
+  z-index: 45;
+  height: 150px;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 墊一層夜空，雪橇飛過按鈕時才不會和文字疊在一起 */
+.santa-layer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(rgba(8, 11, 20, 0), rgba(8, 11, 20, 0.94) 14%, rgba(8, 11, 20, 0.94) 84%, rgba(8, 11, 20, 0));
+  opacity: 0;
+  animation: santa-sky 7s ease-in-out forwards;
+}
+@keyframes santa-sky {
+  0% { opacity: 0; }
+  12%, 85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.santa-sleigh {
+  position: absolute;
+  top: 16px;
+  left: 0;
+  width: 190px;
+  height: 51px;
+  color: #aab4dc;
+  transform: translate3d(-200px, 24px, 0);
+  animation: santa-fly 7s linear forwards;
+}
+.santa-message {
+  position: absolute;
+  top: 92px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid #333f63;
+  background: #141b2e;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  transform: translateX(-50%);
+  animation: santa-message 7s ease-in-out forwards;
+}
+@keyframes santa-fly {
+  from { transform: translate3d(-200px, 24px, 0) rotate(-3deg); }
+  50% { transform: translate3d(calc(50vw - 95px), 4px, 0) rotate(0deg); }
+  to { transform: translate3d(calc(100vw + 10px), 18px, 0) rotate(3deg); }
+}
+@keyframes santa-message {
+  0% { opacity: 0; }
+  12%, 85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* 滿月當天，標誌的月亮微微發光 */
+.moon-full {
+  border-radius: 9999px;
+  box-shadow: 0 0 10px 1px rgba(199, 210, 254, 0.45);
+}
+
 /* 右上角可點的問候膠囊 */
 .season-pill {
   position: relative;
@@ -248,5 +401,12 @@ html[data-season] [data-season-trigger] {
 @media (prefers-reduced-motion: reduce) {
   .season-snow {
     display: none;
+  }
+  .season-gift svg,
+  .season-lights span::after {
+    animation: none;
+  }
+  .season-lights span::after {
+    opacity: 0.6;
   }
 }

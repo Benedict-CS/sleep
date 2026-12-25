@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Link from "next/link";
-import { Moon } from "lucide-react";
 import { AuthGuard, PreviewBanner } from "@/components/AuthGuard";
 import { BottomNav } from "@/components/BottomNav";
 import { CloudRefreshManager } from "@/components/CloudRefreshManager";
 import { SeasonalTheme } from "@/components/SeasonalTheme";
+import { HeaderTagline, MoonLogo } from "@/components/MoonLogo";
 import { UpdateChecker } from "@/components/UpdateChecker";
 
 export const metadata: Metadata = {
@@ -50,7 +50,7 @@ export default function RootLayout({
                 className="flex items-center gap-2 font-black tracking-wider text-lg text-indigo-300 active:scale-95 transition-transform min-h-[32px]"
               >
                 <span className="relative inline-flex">
-                  <Moon className="w-5 h-5 text-indigo-400" />
+                  <MoonLogo />
                   <svg
                     className="season-xmas season-hat"
                     viewBox="0 0 24 20"
@@ -79,16 +79,29 @@ export default function RootLayout({
                 </span>
                 <span>SLEEP</span>
               </Link>
-              <span className="text-[11px] text-slate-400 font-medium season-default">
-                每日作息追蹤
-              </span>
-              <button
-                type="button"
-                data-season-info
-                className="season-xmas season-pill season-pill-xmas"
-              >
-                聖誕快樂<span className="season-pill-hint"> · 冷知識</span>
-              </button>
+              <HeaderTagline />
+              <div className="season-xmas-group">
+                <button
+                  type="button"
+                  data-season-gift
+                  className="season-gift"
+                  aria-label="拆聖誕禮物"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="4" y="11" width="16" height="10" rx="1.5" fill="#b4434a" />
+                    <rect x="2.5" y="7.5" width="19" height="4.5" rx="1.2" fill="#c9565c" />
+                    <rect x="10.5" y="7.5" width="3" height="13.5" fill="#e8c987" />
+                    <path d="M12 7.5 C8 7.5 5.5 5.5 7 3.5 C8.6 1.6 11.4 4 12 7.5 C12.6 4 15.4 1.6 17 3.5 C18.5 5.5 16 7.5 12 7.5 Z" fill="none" stroke="#e8c987" strokeWidth="1.6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-season-info
+                  className="season-pill season-pill-xmas"
+                >
+                  聖誕快樂<span className="season-pill-hint"> · 冷知識</span>
+                </button>
+              </div>
               <button
                 type="button"
                 data-season-info
@@ -103,6 +116,12 @@ export default function RootLayout({
               >
                 新春快樂<span className="season-pill-hint"> · 冷知識</span>
               </button>
+            </div>
+            {/* 聖誕燈串：只在聖誕主題時顯示，不擋點擊 */}
+            <div className="season-lights" aria-hidden="true">
+              {Array.from({ length: 14 }, (_, i) => (
+                <span key={i} />
+              ))}
             </div>
           </header>
 
