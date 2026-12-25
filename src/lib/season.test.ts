@@ -20,9 +20,12 @@ const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h)
 for (const y of [2025, 2026, 2027, 2028]) {
   assert.equal(getSeasonForDate(at(y, 12, 21)), null);
   assert.equal(getSeasonForDate(at(y, 12, 22)), null);
+  assert.equal(getSeasonForDate(at(y, 12, 24, 23)), null);
   assert.equal(getSeasonForDate(at(y, 12, 25, 0)), "xmas");
   assert.equal(getSeasonForDate(at(y, 12, 25, 23)), "xmas");
-  assert.equal(getSeasonForDate(at(y, 12, 26)), null);
+  assert.equal(getSeasonForDate(at(y, 12, 26, 0)), "xmas", "聖誕多留一天");
+  assert.equal(getSeasonForDate(at(y, 12, 26, 23)), "xmas");
+  assert.equal(getSeasonForDate(at(y, 12, 27, 0)), null);
   assert.equal(getSeasonForDate(at(y, 1, 1)), "newyear");
 }
 assert.equal(getSeasonForDate(at(2027, 2, 6)), "lunar");

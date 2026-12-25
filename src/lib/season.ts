@@ -33,7 +33,8 @@ export function getSeasonForDate(d = new Date()): Season | null {
     d.getDate()
   ).padStart(2, "0")}`;
   if (mmdd === "0101") return "newyear";
-  if (mmdd === "1225") return "xmas";
+  // 多留一天：很多人起床才打開 App 記錄，12/25 晚上睡的人隔天才看得到
+  if (mmdd === "1225" || mmdd === "1226") return "xmas";
   if (LUNAR_NEW_YEAR[d.getFullYear()] === mmdd) return "lunar";
   return null;
 }
