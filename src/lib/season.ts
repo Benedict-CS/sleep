@@ -3,8 +3,18 @@
 export type Season = "xmas" | "newyear" | "lunar";
 export type SeasonPreview = Season | "off" | null;
 
-/** 按「準備睡覺」並存好後發出 */
-export const SLEEP_STARTED_EVENT = "sleep:started";
+const SLEEP_RECORDED_EVENT = "sleep:recorded";
+
+/** 新的睡眠存好後呼叫：正要睡（準備睡覺、先記今晚）或已經睡過（補記）；修改舊紀錄不算 */
+export function notifySleepRecorded(goingToSleep: boolean): void {
+  window.dispatchEvent(new CustomEvent(SLEEP_RECORDED_EVENT, { detail: goingToSleep }));
+}
+
+export function onSleepRecorded(listener: (goingToSleep: boolean) => void): () => void {
+  const handler = (e: Event) => listener((e as CustomEvent<boolean>).detail);
+  window.addEventListener(SLEEP_RECORDED_EVENT, handler);
+  return () => window.removeEventListener(SLEEP_RECORDED_EVENT, handler);
+}
 
 /** 農曆春節（初一）國曆日期，MMDD。2027、2028 已查證；其餘為農曆換算。 */
 const LUNAR_NEW_YEAR: Record<number, string> = {

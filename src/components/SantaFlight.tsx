@@ -18,7 +18,15 @@ function Reindeer({ x, y }: { x: number; y: number }) {
   );
 }
 
-export function SantaFlight({ still, onDone }: { still: boolean; onDone: () => void }) {
+export function SantaFlight({
+  still,
+  goingToSleep,
+  onDone,
+}: {
+  still: boolean;
+  goingToSleep: boolean;
+  onDone: () => void;
+}) {
   return (
     <div className="santa-layer" onAnimationEnd={(e) => {
       if (e.animationName === "santa-message") onDone();
@@ -51,7 +59,9 @@ export function SantaFlight({ still, onDone }: { still: boolean; onDone: () => v
         </svg>
       )}
       <p role="status" className="santa-message">
-        快睡吧，禮物要等你睡著才會送來 🎁
+        {goingToSleep
+          ? "快睡吧，禮物要等你睡著才會送來 🎁"
+          : "記好了，聖誕老人知道你有好好睡 🎁"}
       </p>
     </div>
   );
